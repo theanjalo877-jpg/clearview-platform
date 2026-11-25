@@ -98,9 +98,16 @@ def render():
         st.caption("Use one currency per table. Workbook data is processed in this app session.")
     entries, coverage, issues = [], [], []
     workbook = upload.getvalue() if upload is not None else demo(as_of) if sample else None
-    if workbook is not None:
+    cached_workbook = st.session_state.get("finance_parsed_workbook")
+    if workbook is None:
+        st.session_state.pop("finance_parsed_workbook", None)
+    else:
+        workbook_key = (sha256(workbook).digest(), fallback)
         try:
-            entries, coverage, issues = load(workbook, fallback)
+            if cached_workbook is None or cached_workbook[0] != workbook_key:
+                cached_workbook = workbook_key, load(workbook, fallback)
+                st.session_state.finance_parsed_workbook = cached_workbook
+            entries, coverage, issues = cached_workbook[1]
         except (ValueError, TypeError, OSError, BadZipFile, KeyError, InvalidFileException):
             st.error("ClearView could not read this workbook. Save an unprotected Excel copy and check the sheet size before retrying.")
     with st.sidebar:

@@ -30,6 +30,7 @@ def safe_text(value):
 
 def reset_workspace():
     st.session_state.files = {}
+    st.session_state.operations_parsed_files = {}
     st.session_state.operations_sample = False
     st.session_state.operations_removed = set()
     st.session_state.uploader_key += 1
@@ -549,7 +550,13 @@ def render():
         results = [{"type": "Table", "name": "Sample sales and deliveries",
                     "data": pd.read_csv(io.BytesIO(SAMPLE_OPERATIONS))}]
     else:
-        results = [read_file(f) for f in st.session_state.files.values()]
+        cached = st.session_state.get("operations_parsed_files", {})
+        parsed = {
+            key: cached[key] if key in cached else read_file(file)
+            for key, file in st.session_state.files.items()
+        }
+        st.session_state.operations_parsed_files = parsed
+        results = [dict(result) for result in parsed.values()]
     table_results=[r for r in results if r["type"]=="Table"]
     document_results=[r for r in results if r["type"]=="Document"]
     for document in document_results:
