@@ -4,11 +4,43 @@ primaryColor = "#14B8A6"
 backgroundColor = "#07080A"
 secondaryBackgroundColor = "#0E1114"
 textColor = "#E8EEF0"
-font = "sans serif"
+font = "Inter, 'IBM Plex Sans Arabic', sans-serif"
+headingFont = "Sora, Inter, sans-serif"
+codeFont = "'JetBrains Mono', monospace"
+baseRadius = "0.75rem"
+borderColor = "#1C2228"
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/inter.woff2"
+weight = "100 900"
+
+[[theme.fontFaces]]
+family = "Sora"
+url = "app/static/fonts/sora.woff2"
+weight = "100 800"
+
+[[theme.fontFaces]]
+family = "JetBrains Mono"
+url = "app/static/fonts/jetbrains-mono.woff2"
+weight = "100 800"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans Arabic"
+url = "app/static/fonts/plex-arabic-400.woff2"
+weight = "400"
+unicodeRange = "U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans Arabic"
+url = "app/static/fonts/plex-arabic-600.woff2"
+weight = "600 800"
+unicodeRange = "U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF"
 
 [server]
 maxUploadSize = 15
 enableXsrfProtection = true
+enableStaticServing = true
 
 [browser]
 gatherUsageStats = false

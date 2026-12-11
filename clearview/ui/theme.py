@@ -18,7 +18,14 @@ CSS = f"""
 :root{{--ob:{OBSIDIAN};--teal:{TEAL};--cu:{COPPER};--ink:{INK};--muted:{MUTED};--panel:{PANEL};--line:{LINE}}}
 .stApp{{background:radial-gradient(1200px 600px at 85% -10%,#0f2a28 0%,transparent 60%),var(--ob)}}
 .block-container{{padding-top:1.2rem;max-width:1240px}}
-h1,h2,h3{{letter-spacing:-.02em}}
+h1,h2,h3,h4,h5,.cv-hero h2{{font-family:Sora,Inter,sans-serif!important;letter-spacing:-.025em;font-weight:650}}
+html,body,.stApp,.stMarkdown,button,input,textarea,select{{font-feature-settings:"cv11","ss01","ss03";-webkit-font-smoothing:antialiased}}
+.cv-kpi .v,.cv-badge .pct,[data-testid="stMetricValue"]{{font-family:Sora,Inter,sans-serif!important;font-variant-numeric:tabular-nums;letter-spacing:-.03em}}
+[data-testid="stMetricValue"]{{font-weight:600}}
+[data-testid="stMetricLabel"] p,.cv-kpi .t,.cv-steps b{{font-family:Inter,sans-serif;letter-spacing:.08em}}
+code,.cv-hash{{font-family:'JetBrains Mono',monospace!important;font-size:.86em}}
+[dir="rtl"]{{font-family:'IBM Plex Sans Arabic',Inter,sans-serif!important;line-height:1.9}}
+.stTabs [data-baseweb="tab"] p{{font-family:Sora,Inter,sans-serif;font-weight:500;letter-spacing:-.01em}}
 .cv-bar{{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 14px;margin:6px 0 2px;
   border-radius:14px;background:#0c0f12;border:1px solid var(--line)}}
 .cv-bar b{{color:var(--ink)}} .cv-bar span{{color:var(--muted);font-size:13px}}

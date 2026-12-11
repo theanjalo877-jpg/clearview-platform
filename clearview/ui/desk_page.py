@@ -11,7 +11,7 @@ from ..cashdesk import SCENARIO_KINDS, Scenario, run_scenario
 from ..desk import build
 from . import state
 from .theme import aging, arc, esc, fmt_money, kpi_value, ring, spark, table, tag
-from .visuals import forecast_chart
+from .visuals import CONFIG, forecast_chart
 from .webgl import cash_sculpture
 
 ROW_COLUMNS = {
@@ -148,7 +148,7 @@ def render(user: dict, ws: dict, role: str):
                        + "Same numbers as the chart.")
         with tab_chart:
             st.plotly_chart(forecast_chart(fc, compare_fc, ws["frozen_json"]), width="stretch",
-                            config={"displaylogo": False, "scrollZoom": True})
+                            config={**CONFIG, "scrollZoom": True}, theme=None)
         with st.expander("Forecast assumptions and rows left out"):
             for a in fc.assumptions:
                 st.markdown(f"- {a}")

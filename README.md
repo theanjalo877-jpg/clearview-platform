@@ -82,3 +82,15 @@ tests/                     pytest stress suite
 - **The forecast is an estimate.** It is built from due dates and planned movements.
 - **The audit log is tamper-evident, not tamper-proof.**
 - **Not yet validated** with real operators or sanitised client workbooks.
+
+## Graphics, motion and type
+
+- **Every page** zooms each section into place as it scrolls into view (`clearview/ui/motion.py`), over a layered
+  depth backdrop; a small delivery truck rides the bottom edge with your scroll position. Respects
+  `prefers-reduced-motion`; sections settle to `transform: none`, so tables, dropdowns and fullscreen work normally.
+- **3D scenes** (`clearview/ui/webgl.py`, Three.js): cash sculpture (Decision Desk), data lattice of used vs
+  left-out rows (Data & Mapping), scroll-pinned delivery run plus margin crown (Operations), exploded management pack
+  (Reports), hash-chain helix of the audit log (Governance), assembling hero (Guide / landing). All draw real
+  workspace figures; none invent numbers.
+- **Type**: Inter (text), Sora (headings and figures), JetBrains Mono (hashes), IBM Plex Sans Arabic (Arabic),
+  self-hosted from `static/fonts` under the SIL Open Font License (`static/fonts/OFL.txt`).

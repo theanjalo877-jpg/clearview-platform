@@ -9,8 +9,10 @@ from ..kpi import settings_with_defaults
 from . import state
 from .desk_page import ROW_COLUMNS, load_desk
 from .theme import kpi_value, table
-from .visuals import margin_by_category, margin_sculpture
-from .webgl import margin_crown
+from .visuals import CONFIG, margin_by_category, margin_sculpture
+import re
+
+from .webgl import audit_helix, delivery_run, margin_crown, report_stack
 
 
 def operations(user, ws, role):
@@ -37,16 +39,19 @@ def operations(user, ws, role):
         rows.append({"source": jobs.source(), "row": r.row, "reference": v.get("reference"), "category": v.get("category"),
                      "date": v["date"], "revenue": v["revenue"], "cost": v["cost"], "margin_pct": v["margin_pct_computed"],
                      "sheet_margin_pct": v.get("margin_pct")})
+    delivery_run(rows, float(s["margin_floor_pct"]), s["base_currency"])
+    st.caption("Scroll to drive the period: the truck loads at the depot, then passes one gate per job in date order. "
+               "Gate height is the computed margin; copper gates are below your floor. Hover a gate for its source row.")
     t0, t1, t2 = st.tabs(["Margin crown (3D)", "Revenue × cost × margin", "By service line"])
     with t0:
         margin_crown(rows, float(s["margin_floor_pct"]), None if m.value is None else float(m.value))
         st.caption("Each crystal shard is one job: height = computed margin, width = revenue. The copper ring is your margin "
                    "floor; the glass core fills to the overall margin.")
     with t1:
-        st.plotly_chart(margin_sculpture(rows, float(s["margin_floor_pct"])), width="stretch", config={"displaylogo": False})
+        st.plotly_chart(margin_sculpture(rows, float(s["margin_floor_pct"])), width="stretch", config=CONFIG, theme=None)
         st.caption("Each stem is one job: revenue × cost × computed margin. The copper plane is your margin floor.")
     with t2:
-        st.plotly_chart(margin_by_category(rows), width="stretch", config={"displaylogo": False})
+        st.plotly_chart(margin_by_category(rows), width="stretch", config=CONFIG, theme=None)
     st.markdown("**Every job used, with its source row**")
     table(rows, ROW_COLUMNS["job_margin"])
     if m.excluded:
@@ -69,6 +74,21 @@ def reports_page(user, ws, role):
     if not services.can(role, "export"):
         st.info("Your role cannot export.")
         return
+    slabs = [{"title": "Source data", "value": f"desk {desk.digest()[:12]}…", "tone": "muted", "fill": 1,
+              "note": "SHA-256 of the numbers in this pack", "source": ", ".join(sorted({s for k in desk.kpis.values() for s in k.sources}))[:160]}]
+    for k in desk.kpis.values():
+        slabs.append({"title": k.title, "value": kpi_value(k), "note": k.headline[:96], "fill": 1, "source": ", ".join(k.sources)[:160],
+                      "tone": "alert" if k.severity == "alert" else "muted" if k.severity == "unknown" else "ok"})
+    slabs.append({"title": "Actions this week", "value": str(len(desk.actions)), "fill": 1, "tone": "alert" if desk.actions else "ok",
+                  "note": desk.actions[0].text[:96] if desk.actions else "Nothing needs action"})
+    slabs.append({"title": "Decision tests", "value": f"{len(runs)} saved", "fill": 1, "tone": "ok" if runs else "muted",
+                  "note": "Hypothetical; the workbook never changes"})
+    slabs.append({"title": "Owner sign-off", "fill": 1, "tone": "ok" if signoff else "alert",
+                  "value": f"{signoff['name']} · {str(signoff['created_at'])[:10]}" if signoff else "Not signed off",
+                  "note": "Recorded with the desk SHA-256" if signoff else "Sign off on the Decision Desk before sharing"})
+    report_stack(f"Management pack · {ws['name']}", slabs)
+    st.caption("The management pack in layers, bottom to top: source data, each KPI, actions, decision tests and the owner "
+               "sign-off. Every layer carries the same figure the PDF, Excel and JSON exports contain.")
     st.caption("The PDF carries the English briefing (built-in fonts); the Arabic briefing is on the Decision Desk.")
     a, b, c, d = st.columns(4)
     name = ws["name"]
@@ -97,6 +117,10 @@ def governance(user, ws, role):
         log = audit.entries(conn, ws["id"], 60)
         mem = services.members(conn, ws["id"])
         eng = conn.engine
+    m = re.search(r"Entry #(\d+)", msg)
+    audit_helix(log, ok, ("✓ " if ok else "⚠ ") + msg, int(m.group(1)) if m else None)
+    st.caption("The audit log as a chain: each block is one recorded action and stores the hash of the block before it, "
+               "so any edit to history breaks the chain from that point on. The light pulse re-walks the verified links.")
     left, right = st.columns(2, gap="large")
     with left:
         st.markdown("#### Data Governance & Fail-Safe Protocol")

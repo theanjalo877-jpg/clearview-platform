@@ -10,14 +10,39 @@ from ..normalize import MappingError, normalize
 from ..values import CURRENCIES
 from . import state
 from .theme import esc, table
+from .webgl import data_lattice
 
 NONE = "— not in this sheet —"
+
+
+def lattice_groups(sets: dict) -> list[dict]:
+    """Normalized results → rows for the 3D data lattice (sheet row, used or left out, and why)."""
+    groups = []
+    for key, n in sets.items():
+        if n is None:
+            continue
+        rows = []
+        for r in n.records:
+            v = r.values
+            tag = " · ".join(str(v[k]) for k in ("reference", "counterparty", "category") if v.get(k))[:70]
+            rows.append({"row": r.row, "ok": True, "kind": "ok", "reason": "", "label": tag})
+        for e in n.excluded:
+            rows.append({"row": e.row, "ok": False, "kind": e.kind, "reason": "; ".join(e.reasons)[:160], "label": ""})
+        rows.sort(key=lambda r: r["row"])
+        groups.append({"name": DATASETS[key].label.split(" (")[0], "source": n.source(), "rows": rows})
+    return groups
 
 
 def render(user: dict, ws: dict, role: str):
     st.markdown("### Data & Mapping")
     st.caption("Your file is read, never edited. Nothing reaches the Decision Desk until you confirm the sheet and the "
                "column meanings here and an Owner / CFO verifies the upload.")
+    from .desk_page import load_desk
+    with state.engine().begin() as conn:
+        _, current, _ = load_desk(conn, ws, False)
+    data_lattice(lattice_groups(current))
+    st.caption("Your verified data in 3D: every cube is one sheet row. Teal rows reach the desk; copper rows could not be read "
+               "and are treated as unknown, never as zero; grey rows were left out by a rule you set (closed, cancelled).")
     allowed = [k for k in DATASETS if services.can(role, "upload") or (k == "jobs" and services.can(role, "upload_jobs"))]
     pending_section(user, ws, role)
     if not allowed:
@@ -123,6 +148,7 @@ def render(user: dict, ws: dict, role: str):
     m4.metric(f"Not in {ws['base_currency']}", other)
     for w in result.warnings:
         st.warning(w)
+    data_lattice(lattice_groups({dataset: result}), height=400)
     if result.excluded:
         with st.expander(f"Rows left out ({len(result.excluded)}) and why", expanded=bool(result.problems)):
             table([{"row": e.row, "kind": "data problem" if e.kind == "problem" else "rule", "reason": "; ".join(e.reasons),

@@ -11,6 +11,9 @@ from clearview import services  # noqa: E402
 from clearview.ui import state, theme  # noqa: E402
 
 theme.inject()
+from clearview.ui import motion  # noqa: E402
+
+motion.install()
 MASTHEAD = Path(__file__).with_name("masthead.html").read_text(encoding="utf-8")
 PERSONAS = {"owner": "Mariam · Owner / CFO", "accountant": "Rahul · Accountant / Maker", "operations": "Yousef · Operations Lead"}
 

@@ -3,11 +3,24 @@ from __future__ import annotations
 
 import plotly.graph_objects as go
 
-from .theme import COPPER, INK, MUTED, OBSIDIAN, TEAL
+from .theme import COPPER, INK, MUTED, TEAL
 
-LAYOUT = dict(paper_bgcolor=OBSIDIAN, plot_bgcolor=OBSIDIAN, font=dict(color=INK, size=12),
-              margin=dict(l=10, r=10, t=36, b=10), hoverlabel=dict(bgcolor="#111518", font_color=INK),
-              legend=dict(orientation="h", y=1.08, x=0, font=dict(color=MUTED)))
+FONT = "Inter, 'IBM Plex Sans Arabic', system-ui, sans-serif"
+DISPLAY = "Sora, Inter, sans-serif"
+LAYOUT = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+              font=dict(family=FONT, color=INK, size=12.5),
+              margin=dict(l=8, r=12, t=40, b=8),
+              hoverlabel=dict(bgcolor="rgba(11,15,18,.96)", bordercolor="#1f4d48", align="left",
+                              font=dict(family=FONT, color=INK, size=12.5)),
+              legend=dict(orientation="h", y=1.1, x=0, font=dict(color=MUTED, size=12), bgcolor="rgba(0,0,0,0)",
+                          itemsizing="constant"),
+              colorway=[TEAL, COPPER, "#5EEAD4", "#E3A47A", "#9AA7AD"],
+              separators=".,", transition=dict(duration=450, easing="cubic-in-out"))
+AXIS = dict(showline=False, ticks="", color=MUTED, tickfont=dict(family=FONT, size=11.5, color=MUTED),
+            title_font=dict(family=FONT, size=12, color=MUTED))
+CONFIG = {"displaylogo": False, "displayModeBar": "hover",
+          "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d", "toggleSpikelines"],
+          "toImageButtonOptions": {"format": "png", "scale": 2}}
 
 
 def _hover(day) -> str:
@@ -56,16 +69,20 @@ def forecast_chart(fc, compare=None, frozen: dict | None = None, title: str = ""
                                  line=dict(color="#9AA7AD", width=1.5, dash="dash", shape="hv")))
     if fc.buffer is not None:
         fig.add_hline(y=float(fc.buffer), line=dict(color=COPPER, width=1.4, dash="dash"),
-                      annotation_text=f"Your minimum buffer {fc.buffer:,.0f}", annotation_font_color=COPPER,
+                      annotation_text=f"Your minimum buffer {fc.buffer:,.0f}", annotation_font=dict(family=DISPLAY, color=COPPER, size=12),
                       annotation_position="top left")
     low = fc.low
     fig.add_trace(go.Scatter(x=[low.day], y=[float(low.balance)], mode="markers", hoverinfo="skip", showlegend=False,
                              marker=dict(size=22, color="rgba(200,125,75,.25)", line=dict(color=COPPER, width=1.5))))
     fig.add_annotation(x=low.day, y=float(low.balance), text=f"Lowest {low.balance:,.0f}", showarrow=True, arrowcolor=COPPER,
-                       font=dict(color=COPPER), ay=40, bgcolor="rgba(20,13,8,.85)", bordercolor=COPPER, borderpad=4)
-    fig.update_layout(**LAYOUT, height=400, title=dict(text=title, font=dict(size=14, color=MUTED)), hovermode="x unified")
-    fig.update_xaxes(showgrid=False, color=MUTED, showspikes=True, spikecolor="#2a3a3a", spikethickness=1)
-    fig.update_yaxes(gridcolor="#13181c", color=MUTED, tickformat=",.0f", zeroline=True, zerolinecolor="#2a3138")
+                       font=dict(family=DISPLAY, color="#F3C8A6", size=12.5), ay=44, bgcolor="rgba(20,13,8,.9)", bordercolor=COPPER,
+                       borderpad=6, borderwidth=1, arrowwidth=1.2, arrowhead=0)
+    fig.update_layout(**LAYOUT, height=420, title=dict(text=title, font=dict(family=DISPLAY, size=15, color=INK)),
+                      hovermode="x unified")
+    fig.update_xaxes(**AXIS, showgrid=False, showspikes=True, spikecolor="#2f5c57", spikethickness=1, spikedash="dot",
+                     tickformat="%d %b", dtick=86400000 * 5)
+    fig.update_yaxes(**AXIS, gridcolor="rgba(147,161,168,.08)", griddash="dot", tickformat=",.0f", tickprefix=f"{fc.currency} ",
+                     zeroline=True, zerolinecolor="#2a3138")
     return fig
 
 
@@ -91,23 +108,41 @@ def margin_sculpture(rows: list[dict], floor: float) -> go.Figure:
     ys = [float(r["cost"]) for r in rows] or [0, 1]
     fig.add_trace(go.Mesh3d(x=[0, max(xs), max(xs), 0], y=[0, 0, max(ys), max(ys)], z=[floor] * 4, i=[0, 0], j=[1, 2], k=[2, 3],
                             color=COPPER, opacity=.13, hoverinfo="skip", showlegend=False))
-    axis = dict(backgroundcolor=OBSIDIAN, gridcolor="#1a2026", color=MUTED, showspikes=False)
-    fig.update_layout(**LAYOUT, height=460, scene=dict(xaxis=dict(title="Revenue", **axis), yaxis=dict(title="Cost", **axis),
-                                                       zaxis=dict(title="Margin %", **axis), bgcolor=OBSIDIAN,
+    axis = dict(backgroundcolor="rgba(13,19,22,.6)", gridcolor="#1a2a2c", color=MUTED, showspikes=False, zeroline=False,
+                tickfont=dict(family=FONT, size=10.5, color=MUTED), title_font=dict(family=DISPLAY, size=12, color=INK))
+    fig.update_layout(**LAYOUT, height=480, scene=dict(xaxis=dict(title="Revenue", **axis), yaxis=dict(title="Cost", **axis),
+                                                       zaxis=dict(title="Margin %", ticksuffix="%", **axis), bgcolor="rgba(0,0,0,0)",
                                                        camera=dict(eye=dict(x=1.6, y=-1.5, z=.9))))
     return fig
 
 
 def margin_by_category(rows: list[dict]) -> go.Figure:
+    """Per service line: a translucent revenue capsule with the cost capsule inside it; the gap is gross profit,
+    labelled with the computed margin."""
     agg: dict[str, list[float]] = {}
     for r in rows:
-        a = agg.setdefault(r.get("category") or "Uncategorised", [0.0, 0.0])
+        a = agg.setdefault(r.get("category") or "Uncategorised", [0.0, 0.0, 0])
         a[0] += float(r["revenue"])
         a[1] += float(r["cost"])
-    cats = sorted(agg, key=lambda c: -(agg[c][0] - agg[c][1]))
+        a[2] += 1
+    cats = sorted(agg, key=lambda c: agg[c][0] - agg[c][1])
+    rev = [agg[c][0] for c in cats]
+    cost = [agg[c][1] for c in cats]
+    pct = [(r - c) / r * 100 if r else 0 for r, c in zip(rev, cost)]
     fig = go.Figure()
-    fig.add_bar(x=cats, y=[agg[c][0] for c in cats], name="Revenue", marker_color=TEAL)
-    fig.add_bar(x=cats, y=[agg[c][1] for c in cats], name="Cost (unit × qty)", marker_color=COPPER)
-    fig.update_layout(**LAYOUT, height=340, barmode="group")
-    fig.update_yaxes(gridcolor="#161b20", tickformat=",.0f")
+    fig.add_bar(y=cats, x=rev, orientation="h", name="Revenue", width=.62,
+                marker=dict(color="rgba(20,184,166,.16)", line=dict(color=TEAL, width=1.4), cornerradius=10),
+                customdata=[[agg[c][2], p] for c, p in zip(cats, pct)],
+                hovertemplate="<b>%{y}</b><br>Revenue %{x:,.0f}<br>%{customdata[0]} jobs · margin %{customdata[1]:.1f}%<extra></extra>")
+    fig.add_bar(y=cats, x=cost, orientation="h", name="Cost (unit × qty)", width=.3,
+                marker=dict(color=COPPER, line=dict(width=0), cornerradius=6, opacity=.92),
+                hovertemplate="<b>%{y}</b><br>Cost %{x:,.0f}<extra></extra>")
+    top = max(rev or [1])
+    for c, r, p in zip(cats, rev, pct):
+        fig.add_annotation(y=c, x=r, xanchor="left", xshift=10, showarrow=False, text=f"<b>{p:.1f}%</b> margin",
+                           font=dict(family=DISPLAY, size=12.5, color="#99F6E4" if p >= 0 else "#F3C8A6"))
+    fig.update_layout(**{**LAYOUT, "margin": dict(l=min(220, 12 + 8 * max([len(c) for c in cats] or [8])), r=12, t=40, b=8)},
+                      height=max(260, 70 * len(cats) + 90), barmode="overlay", bargap=.35)
+    fig.update_xaxes(**AXIS, gridcolor="rgba(147,161,168,.08)", griddash="dot", tickformat=",.0f", range=[0, top * 1.22])
+    fig.update_yaxes(**{**AXIS, "tickfont": dict(family=DISPLAY, size=12.5, color=INK)}, automargin=True, ticklabelstandoff=8)
     return fig
