@@ -1,0 +1,184 @@
+"""Operations, Reports and Governance pages."""
+from __future__ import annotations
+
+import streamlit as st
+
+from .. import audit, backup, briefing, reports, services
+from ..db import backend_name
+from ..kpi import settings_with_defaults
+from . import state
+from .desk_page import ROW_COLUMNS, load_desk
+from .theme import kpi_value, table
+from .visuals import margin_by_category, margin_sculpture
+
+
+def operations(user, ws, role):
+    st.markdown("### Operations — job & trip margins")
+    st.caption("Margins are recomputed from revenue and cost (cost = unit cost × quantity when a unit cost is mapped). "
+               "A 'margin %' typed in the sheet is shown beside it, never used as profit.")
+    with state.engine().begin() as conn:
+        desk, data, _ = load_desk(conn, ws, False)
+    jobs = data.get("jobs")
+    if jobs is None:
+        st.info("No verified job-card sheet yet. Map one in Data & Mapping.")
+        return
+    s = desk.settings
+    m, d = desk.kpis["job_margin"], desk.kpis["discount"]
+    a, b, c = st.columns(3)
+    a.metric("Computed margin", kpi_value(m), help=m.formula)
+    b.metric("Jobs below floor", f"{len(m.rows)} of {m.extra.get('jobs', 0)}", help=f"Floor {s['margin_floor_pct']}% (Governance › Thresholds)")
+    c.metric("Discount share", kpi_value(d), help=d.formula)
+    rows = []
+    for r in jobs.records:
+        if r.currency != s["base_currency"]:
+            continue
+        v = r.values
+        rows.append({"source": jobs.source(), "row": r.row, "reference": v.get("reference"), "category": v.get("category"),
+                     "date": v["date"], "revenue": v["revenue"], "cost": v["cost"], "margin_pct": v["margin_pct_computed"],
+                     "sheet_margin_pct": v.get("margin_pct")})
+    t1, t2 = st.tabs(["3D margin sculpture", "By service line"])
+    with t1:
+        st.plotly_chart(margin_sculpture(rows, float(s["margin_floor_pct"])), width="stretch", config={"displaylogo": False})
+        st.caption("Each stem is one job: revenue × cost × computed margin. The copper plane is your margin floor.")
+    with t2:
+        st.plotly_chart(margin_by_category(rows), width="stretch", config={"displaylogo": False})
+    st.markdown("**Every job used, with its source row**")
+    table(rows, ROW_COLUMNS["job_margin"])
+    if m.excluded:
+        st.markdown(f"**Jobs left out ({len(m.excluded)}) — unknown, not zero**")
+        table(m.excluded, {"source": "Source", "row": "Sheet row", "reason": "Why"})
+    mismatch = [r for r in rows if r["sheet_margin_pct"] is not None and abs(float(r["sheet_margin_pct"]) - float(r["margin_pct"])) > 1]
+    if mismatch:
+        st.warning(f"{len(mismatch)} jobs have a typed margin % that differs from the computed one by more than 1 point "
+                   "(e.g. row " + ", ".join(str(r["row"]) for r in mismatch[:5]) + "). The computed value is used.")
+
+
+def reports_page(user, ws, role):
+    st.markdown("### Reports & exports")
+    with state.engine().begin() as conn:
+        desk, data, _ = load_desk(conn, ws, False)
+        runs = services.scenarios(conn, ws["id"])
+        signoff = services.last_signoff(conn, ws["id"])
+    st.caption(f"Report date uses Asia/Dubai time. Currency {ws['base_currency']}. Each export lists its source file, sheet "
+               "and rows, the assumptions and the data limitations.")
+    if not services.can(role, "export"):
+        st.info("Your role cannot export.")
+        return
+    st.caption("The PDF carries the English briefing (built-in fonts); the Arabic briefing is on the Decision Desk.")
+    a, b, c, d = st.columns(4)
+    name = ws["name"]
+    stamp = state.today().isoformat()
+    a.download_button("Management PDF", reports.to_pdf(desk, name, runs, signoff, briefing.template(desk, "en")),
+                      f"ClearView_{stamp}.pdf", "application/pdf", type="primary", on_click="ignore")
+    b.download_button("Excel workbook", reports.to_excel(desk, name, runs), f"ClearView_{stamp}.xlsx",
+                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore")
+    c.download_button("JSON (full detail)", reports.to_json(desk, name, runs, signoff), f"ClearView_{stamp}.json",
+                      "application/json", on_click="ignore")
+    d.download_button("Fallback CSV (offline)", backup.csv_fallback(data), f"ClearView_{stamp}_csv.zip", "application/zip",
+                      on_click="ignore", help="Plain CSVs that open in Excel without any connection.")
+    st.markdown("#### Saved decision tests")
+    table([{"when": str(r["created_at"])[:16], "by": r["name"], "label": r["result_json"].get("label"),
+            "change": r["result_json"].get("low_change"), "low": r["result_json"].get("test_low")} for r in runs],
+          {"when": "When (UTC)", "by": "By", "label": "Scenario (hypothetical)", "change": "Change to lowest balance",
+           "low": "New lowest balance"})
+
+
+def governance(user, ws, role):
+    st.markdown("### Governance, audit & fail-safes")
+    with state.engine().begin() as conn:
+        snaps = services.snapshot_list(conn, ws["id"])
+        last = services.last_verified(conn, ws["id"])
+        ok, msg = audit.verify_chain(conn, ws["id"])
+        log = audit.entries(conn, ws["id"], 60)
+        mem = services.members(conn, ws["id"])
+        eng = conn.engine
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.markdown("#### Data Governance & Fail-Safe Protocol")
+        st.markdown(
+            "- **Read-only originals** — uploads are stored byte-for-byte with a SHA-256 fingerprint and never edited.\n"
+            "- **Maker-checker** — an upload reaches the desk only after an Owner / CFO other than the uploader verifies it.\n"
+            "- **Snapshots** — every verification records a snapshot of the data in use, settings and opening balance.\n"
+            "- **Encrypted daily backups** — when a backup key is configured (see below).\n"
+            "- **Offline fallback** — Reports › Fallback CSV works from data already loaded.\n"
+            "- **Human sign-off** — the forecast is advisory; the owner signs off before anyone acts on it.")
+        st.markdown(f"Storage: **{backend_name(eng)}**. Audit chain: {'✅' if ok else '⚠️'} {msg}")
+    with right:
+        st.markdown("#### Controls")
+        can_revert = services.can(role, "revert")
+        if last:
+            st.caption(f"Last verified snapshot #{last['id']} · {str(last['created_at'])[:16]} UTC · `{last['sha256'][:12]}…`")
+        confirm = st.checkbox("I understand reverting discards unverified uploads and later setting changes.", disabled=not can_revert)
+        if st.button("Revert to last verified snapshot", disabled=not (can_revert and confirm and last)):
+            with state.engine().begin() as conn:
+                services.revert_to_last_verified(conn, ws["id"], user)
+            st.session_state.pop("scenario_result", None)
+            st.toast("Reverted. Recorded in the audit log.")
+            st.rerun()
+        if ws["frozen_json"]:
+            st.caption(f"Forecast frozen at {ws['frozen_json'].get('frozen_at')} by {ws['frozen_json'].get('frozen_by')}.")
+            if st.button("Unfreeze forecast", disabled=not services.can(role, "freeze")):
+                with state.engine().begin() as conn:
+                    services.unfreeze_forecast(conn, ws["id"], user)
+                st.rerun()
+        else:
+            if st.button("Freeze forecast", disabled=not services.can(role, "freeze"),
+                         help="Keeps today's forecast as the reference line while new data comes in."):
+                with state.engine().begin() as conn:
+                    desk, _, _ = load_desk(conn, ws, False)
+                    if desk.forecast is None:
+                        st.error("There is no forecast to freeze yet.")
+                    else:
+                        services.freeze_forecast(conn, ws["id"], user, {
+                            "as_of": desk.as_of.isoformat(), "desk_sha256": desk.digest(),
+                            "low": str(desk.forecast.low.balance), "low_date": desk.forecast.low.day.isoformat(),
+                            "days": [{"date": d.day.isoformat(), "balance": str(d.balance)} for d in desk.forecast.days]})
+                        st.rerun()
+        with state.engine().begin() as conn:
+            path, note = backup.daily_backup(conn, ws["id"])
+        st.caption("Backups: " + note)
+        if not role or not services.can(role, "revert"):
+            st.caption("Revert and freeze are Owner / CFO controls.")
+
+    st.markdown("#### Thresholds & settings")
+    s = settings_with_defaults(ws["settings_json"])
+    editable = services.can(role, "settings")
+    with st.form("settings"):
+        a, b, c = st.columns(3)
+        buffer = a.number_input(f"Minimum cash buffer ({ws['base_currency']})", min_value=0.0,
+                                value=float(s["min_cash_buffer"] or 0), step=1000.0, disabled=not editable)
+        floor = b.number_input("Margin floor %", 0.0, 100.0, float(s["margin_floor_pct"]), 1.0, disabled=not editable)
+        ceiling = c.number_input("Discount ceiling %", 0.0, 100.0, float(s["discount_ceiling_pct"]), 1.0, disabled=not editable)
+        d, e, f = st.columns(3)
+        week = d.number_input("'This week' = days", 1, 14, int(s["week_days"]), disabled=not editable)
+        horizon = e.number_input("Forecast days", 7, 90, int(s["horizon_days"]), disabled=not editable)
+        overdue = f.checkbox("Assume overdue supplier bills are paid today", bool(s["overdue_payables_today"]), disabled=not editable)
+        if st.form_submit_button("Save settings", disabled=not editable):
+            with state.engine().begin() as conn:
+                services.update_settings(conn, ws["id"], user, {
+                    "min_cash_buffer": buffer or None, "margin_floor_pct": floor, "discount_ceiling_pct": ceiling,
+                    "week_days": week, "horizon_days": horizon, "overdue_payables_today": overdue})
+            st.rerun()
+    if not editable:
+        st.caption("Only the Owner / CFO can change thresholds.")
+
+    st.markdown("#### People & roles")
+    table(mem, {"name": "Name", "email": "Email", "role": "Role"})
+    if services.can(role, "members") and not ws["is_sandbox"]:
+        with st.form("member"):
+            em = st.text_input("Email of an existing ClearView account")
+            rl = st.selectbox("Role", list(services.ROLES), format_func=services.ROLES.get)
+            if st.form_submit_button("Add or change"):
+                try:
+                    with state.engine().begin() as conn:
+                        services.add_member(conn, ws["id"], user, em, rl)
+                    st.rerun()
+                except (ValueError, services.Denied) as exc:
+                    st.error(str(exc))
+
+    st.markdown("#### Snapshots")
+    table(snaps, {"id": "#", "kind": "Kind", "name": "By", "created_at": "At (UTC)", "sha256": "SHA-256"})
+    st.markdown("#### Audit log (newest first)")
+    table([{"at": r["at"], "actor": r["actor"], "action": r["action"],
+            "detail": ", ".join(f"{k}={v}" for k, v in r["detail_json"].items() if k != "mapping")[:160],
+            "hash": r["hash"][:12]} for r in log], {"at": "At (UTC)", "actor": "Who", "action": "Action", "detail": "Detail", "hash": "Hash"})

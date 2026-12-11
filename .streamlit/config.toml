@@ -1,10 +1,14 @@
 [theme]
-base = "light"
-primaryColor = "#087a72"
-backgroundColor = "#f4f8fa"
-secondaryBackgroundColor = "#e7eff3"
-textColor = "#14283d"
+base = "dark"
+primaryColor = "#14B8A6"
+backgroundColor = "#07080A"
+secondaryBackgroundColor = "#0E1114"
+textColor = "#E8EEF0"
 font = "sans serif"
 
 [server]
 maxUploadSize = 15
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false

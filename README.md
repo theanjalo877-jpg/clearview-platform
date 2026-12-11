@@ -1,21 +1,84 @@
 # ClearView Business Intelligence
 
+**A weekly cash & margin decision desk for UAE SMEs (garages, passenger transport, trading).**
+ClearView reads the Excel or CSV exports a business already has. You confirm which sheet and which
+columns mean what, and it answers one question: *what needs my attention this week?* Every number shows its formula and the
+file, sheet and rows behind it.
+
+> ClearView Business Intelligence is an independent portfolio project by Anjalo Theophine Wilson.
+> The live sandbox uses a fictional company and invented figures. Nothing here claims real customers,
+> measured savings, certification or production-grade security.
+
+## Try it
+
+Open the app and press **Enter Live Sandbox**. No sign-up is needed. You become *Mariam Haddad, Owner / CFO* of a fictional
+Dubai garage and transport company, with its data already mapped and verified, and you land on the Weekly Decision
+Desk. The sandbox is private to you and is deleted after 24 hours. Use the role pills to switch to *Rahul (Accountant / Maker)* or
+*Yousef (Operations Lead)*. `?sandbox=1` on the URL does the same thing in one step.
+
+## What it does
+
+| Area | What you get |
+|---|---|
+| **Data & Mapping** | Upload xlsx/xls/csv → pick **one** sheet (sheets are never merged) → confirm each column (unit cost × quantity, currency, due date, status…) → preview exactly which rows are excluded and why → save for verification. The original file is stored unchanged with a SHA-256 fingerprint. |
+| **Weekly Decision Desk** | Overdue customer receipts, receipts due this week, supplier payments due (including overdue), a 30-day day-by-day cash-buffer forecast, computed job margin and discounts. Each card has a *Show calculation & source rows* drawer. A **Data completeness** badge counts used, excluded (unknown ≠ 0), other-currency and closed rows. |
+| **Test a decision** | Collect an overdue invoice, delay a receipt, reschedule a supplier bill or take a short-term loan, then compare with the baseline. The workbook and the verified data are never changed. |
+| **Briefing** | An English or Arabic summary built only from the verified figures. Optional AI rewording (off by default) is discarded if it contains any number that is not in the facts. |
+| **Governance** | Roles (Owner / CFO, Accountant / Maker, Operations Lead), maker-checker verification, snapshots, *Revert to last verified snapshot*, *Freeze forecast*, owner sign-off with a fingerprint of the desk, hash-chained audit log, editable thresholds. |
+| **Reports** | Management PDF, Excel, JSON and an offline fallback CSV zip. Each includes the Asia/Dubai date, AED, source rows, assumptions, excluded rows and data-limitation disclosures. |
+| **Guide** | Executive overview, UAE implementation guide, AED pricing calculator and the Data Governance & Fail-Safe Protocol. |
+
+The rules that matter: an unknown value is never zero; amounts in different currencies are never added or converted; a
+typed "margin %" is never used as profit; thresholds belong to the workspace, not the code.
+
 ## Run locally
 
 ```sh
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 streamlit run app.py
+python -m pytest -q
 ```
 
-Use the Finance workspace for customer and supplier trackers, actual cash movements,
-planned cash movements, and loan estimates. Try the fictional sample from the upload panel.
-Recognized empty templates are identified without counting formula placeholders as transactions.
-Cash projections use an opening balance entered by the owner and one workbook source at a time.
-Cash priorities lists overdue customer balances and bills or receipts due within the next seven days.
-Use Test a cash decision to compare collecting an overdue balance, bringing a receipt forward,
-or rescheduling a supplier payment with the expected funding gap. These scenarios do not edit the workbook.
-Matching references are listed for review in Workbook details and carry no inferred loss amount.
-Add an Agreed Gross Amount column per invoice to enable underbilling checks.
-Use Business operations for sales, inventory, workforce and other general analysis.
+Data is stored in `data/clearview.db` (SQLite) unless configured otherwise.
 
-Excel uploads for Finance are processed in the Streamlit session and are not stored by the application.
+## Configuration
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL / Supabase connection string (`postgresql://…`). Recommended for anything beyond a demo. It can also be set in Streamlit secrets. |
+| `CLEARVIEW_DB_PATH` | Path for the SQLite file when `DATABASE_URL` is not set. |
+| `CLEARVIEW_BACKUP_KEY` | Fernet key that turns on encrypted daily workspace backups. Generate one with `python -c "from clearview.backup import new_key; print(new_key())"`. |
+| `CLEARVIEW_BACKUP_DIR` | Where encrypted backups are written (default `backups/`). Point it at durable storage. |
+| `ANTHROPIC_API_KEY` + `CLEARVIEW_AI=1` | Optional AI rewording of the briefing (also run `pip install anthropic`). |
+
+## Code map
+
+```
+app.py                     Streamlit entry: landing, sandbox, session bar, navigation
+masthead.html              ClearView identity (loupe animation + Three.js scene)
+clearview/ingest.py        read-only sheet listing and reading, size limits
+clearview/values.py        strict amount / date / currency parsing
+clearview/mapping.py       dataset fields, mapping suggestions and validation
+clearview/normalize.py     records + excluded rows with reasons
+clearview/kpi.py           KPI objects with formula, sources, rows, assumptions
+clearview/cashdesk.py      30-day forecast and scenarios
+clearview/desk.py          the Weekly Decision Desk (actions, gaps, fingerprint)
+clearview/db.py            SQLAlchemy tables (SQLite / PostgreSQL)
+clearview/services.py      roles, maker-checker, snapshots, revert, freeze, sign-off, sandbox
+clearview/audit.py         hash-chained audit log
+clearview/reports.py       PDF / Excel / JSON
+clearview/briefing.py      EN / AR briefing and the number guard
+clearview/backup.py        encrypted backups and the CSV fallback
+clearview/ui/              pages, theme, Plotly and Three.js visuals
+docs/ARCHITECTURE_AUDIT.md audit of v1 and the fixes
+tests/                     pytest stress suite
+```
+
+## Honest limits
+
+- **Cloud storage is temporary.** On Streamlit Community Cloud the SQLite file and backups disappear on restart. Real use
+  needs `DATABASE_URL` and durable backup storage.
+- **Not yet ready for a pilot.** There is no MFA or SSO and no independent security test.
+- **The forecast is an estimate.** It is built from due dates and planned movements.
+- **The audit log is tamper-evident, not tamper-proof.**
+- **Not yet validated** with real operators or sanitised client workbooks.

@@ -1,0 +1,227 @@
+"""Weekly Decision Desk page."""
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+import streamlit as st
+
+from .. import briefing, services
+from ..cashdesk import SCENARIO_KINDS, Scenario, run_scenario
+from ..desk import build
+from . import state
+from .theme import esc, fmt_money, kpi_value, table, tag
+from .visuals import forecast_chart, sculpture
+
+ROW_COLUMNS = {
+    "overdue_receivables": {"party": "Customer", "reference": "Invoice", "due_date": "Due", "days_overdue": "Days late",
+                            "amount": "Open amount", "currency": "Cur.", "source": "Source", "row": "Sheet row"},
+    "receivables_week": {"party": "Customer", "reference": "Invoice", "due_date": "Due", "amount": "Open amount",
+                         "currency": "Cur.", "source": "Source", "row": "Sheet row"},
+    "payables_week": {"party": "Supplier", "reference": "Bill", "due_date": "Due", "days_overdue": "Days late",
+                      "amount": "Open amount", "currency": "Cur.", "source": "Source", "row": "Sheet row"},
+    "cash_low": {"date": "Date", "label": "Movement", "amount": "Amount", "note": "Note", "source": "Source", "row": "Sheet row"},
+    "job_margin": {"reference": "Job", "category": "Service", "date": "Date", "revenue": "Revenue", "cost": "Cost",
+                   "margin_pct": "Margin % (computed)", "sheet_margin_pct": "Margin % typed in sheet", "source": "Source", "row": "Sheet row"},
+    "discount": {"reference": "Job", "date": "Date", "list_price": "List price", "discount": "Discount",
+                 "discount_pct": "Discount %", "source": "Source", "row": "Sheet row"},
+}
+
+
+def load_desk(conn, ws: dict, preview: bool):
+    data, meta = services.load_data(conn, ws["id"], include_pending=preview)
+    opening = Decimal(ws["opening_balance"]) if ws["opening_balance"] is not None else None
+    return build(data, ws["settings_json"], opening, state.today(), ws["frozen_json"]), data, meta
+
+
+def kpi_card(k, help_text: str = ""):
+    with st.container(border=True):
+        st.markdown(f'<div class="cv-kpi">{tag(k.severity)}<div class="t" style="margin-top:8px">{esc(k.title)}</div>'
+                    f'<div class="v">{esc(kpi_value(k))}</div><div class="h">{esc(k.headline)}</div>'
+                    f'<div class="p">{esc(k.period)}</div></div>', unsafe_allow_html=True)
+        with st.expander("Show calculation & source rows"):
+            st.markdown(f"**Formula** — {k.formula or '—'}")
+            st.markdown(f"**Sources** — {', '.join(k.sources) or 'none yet'}  \n**Period** — {k.period or '—'}")
+            if k.rows:
+                st.markdown(f"**Rows counted ({len(k.rows)})**")
+                table(k.rows, ROW_COLUMNS.get(k.key))
+            if k.excluded:
+                st.markdown(f"**Rows left out ({len(k.excluded)}) — unknown, not zero**")
+                table(k.excluded, {"source": "Source", "row": "Sheet row", "reason": "Why", "kind": "Kind"})
+            if k.assumptions:
+                st.markdown("**Assumptions**")
+                for a in k.assumptions:
+                    st.markdown(f"- {a}")
+
+
+def render(user: dict, ws: dict, role: str):
+    cur = ws["base_currency"]
+    with state.engine().begin() as conn:
+        pending = services.batches(conn, ws["id"], "pending")
+        signoff = services.last_signoff(conn, ws["id"])
+    preview = False
+    st.markdown("### What needs my attention this week?")
+    if pending:
+        preview = st.toggle(f"Preview {len(pending)} upload(s) waiting for sign-off (unverified)", value=False,
+                            help="The desk normally uses verified data only.")
+    with state.engine().begin() as conn:
+        desk, data, meta = load_desk(conn, ws, preview)
+    c = desk.completeness
+    st.markdown(f'<div class="cv-badge"><span class="pct">{c.pct}%</span><b>Data completeness & excluded rows</b>'
+                f'<span class="sep">|</span>{c.used} rows used<span class="sep">·</span>'
+                f'<span style="color:#F1C9A8">{c.problems} excluded (unknown ≠ 0)</span><span class="sep">·</span>'
+                f'{c.other_currency} in other currencies<span class="sep">·</span>{c.by_rule} paid/closed left out</div>',
+                unsafe_allow_html=True)
+    if preview:
+        st.markdown('<div class="cv-banner warn">PREVIEW — includes uploads nobody has verified yet. Do not act on these figures.</div>',
+                    unsafe_allow_html=True)
+    elif pending:
+        st.markdown(f'<div class="cv-banner info">{len(pending)} upload(s) are waiting for an Owner / CFO to verify them in '
+                    'Data &amp; Mapping. The desk below uses the last verified data.</div>', unsafe_allow_html=True)
+    if ws["frozen_json"]:
+        st.markdown(f'<div class="cv-banner warn">Forecast frozen by {esc(ws["frozen_json"].get("frozen_by"))} on '
+                    f'{esc(ws["frozen_json"].get("frozen_at", "")[:16])} UTC. The frozen line is shown for comparison; unfreeze in Governance.</div>',
+                    unsafe_allow_html=True)
+
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        if desk.actions:
+            for i, a in enumerate(desk.actions, 1):
+                st.markdown(f'<div class="cv-action"><span class="n">{i}</span><div>{esc(a.text)}</div></div>', unsafe_allow_html=True)
+        else:
+            st.success("Nothing flagged from the confirmed data.")
+    with right:
+        st.markdown("**Data gaps & limits**")
+        for g in desk.gaps or ["None found in the confirmed sheets."]:
+            st.markdown(f'<div class="cv-gap">• {esc(g)}</div>', unsafe_allow_html=True)
+        if services.can(role, "opening"):
+            with st.form("opening"):
+                val = st.number_input(f"Today's bank balance ({cur})", value=float(ws["opening_balance"] or 0), step=500.0,
+                                      help="Required for the forecast. ClearView never assumes one.")
+                if st.form_submit_button("Save balance"):
+                    with state.engine().begin() as conn:
+                        services.set_opening_balance(conn, ws["id"], user, val, state.today())
+                    st.rerun()
+        if ws["opening_balance"] is not None:
+            st.caption(f"Opening balance {fmt_money(ws['opening_balance'], cur)} entered for {ws['opening_balance_on']}.")
+
+    keys = list(desk.kpis)
+    for row in (keys[:3], keys[3:]):
+        cols = st.columns(3, gap="medium")
+        for col, key in zip(cols, row):
+            with col:
+                kpi_card(desk.kpis[key])
+
+    fc = desk.forecast
+    st.markdown("### 30-day cash buffer forecast")
+    if fc is None:
+        st.info(desk.kpis["cash_low"].headline)
+    else:
+        compare = st.session_state.get("scenario_result")
+        compare_fc = compare.test if compare is not None and compare.base.as_of == fc.as_of else None
+        tab_chart, tab_3d = st.tabs(["Chart", "3D sculpture"])
+        with tab_chart:
+            st.plotly_chart(forecast_chart(fc, compare_fc, ws["frozen_json"]), width="stretch",
+                            config={"displaylogo": False, "scrollZoom": True})
+        with tab_3d:
+            sculpture(compare_fc or fc)
+            st.caption("Each column is one day's closing balance; spheres are money in, octahedra money out. Same numbers as the chart.")
+        with st.expander("Forecast assumptions and rows left out"):
+            for a in fc.assumptions:
+                st.markdown(f"- {a}")
+            table(fc.left_out, {"source": "Source", "row": "Sheet row", "reason": "Why it is not in the forecast"})
+        test_decision(user, ws, role, fc)
+
+    st.markdown("### Weekly briefing")
+    lang = st.segmented_control("Language", ["English", "العربية"], default="English", key="brief_lang")
+    code = "ar" if lang == "العربية" else "en"
+    text = briefing.template(desk, code)
+    note = "Template briefing: every number comes straight from the cards above."
+    if briefing.ai_enabled() and st.button("Reword with AI (advisory)"):
+        ai_text, note = briefing.ai_briefing(desk, code)
+        text = ai_text or text
+    st.markdown(f'<div dir="{"rtl" if code == "ar" else "ltr"}" style="white-space:pre-line;background:#0c0f12;border:1px solid #1c2228;'
+                f'border-radius:14px;padding:14px 16px;color:#E8EEF0;line-height:1.7">{esc(text)}</div>', unsafe_allow_html=True)
+    st.caption(note + " The assistant cannot change formulas or add numbers.")
+
+    st.markdown("### Sign-off")
+    digest = desk.digest()
+    if signoff:
+        same = signoff["payload_json"].get("desk_sha256") == digest
+        st.markdown(f"Last signed off by **{signoff['name']}** at {str(signoff['created_at'])[:16]} UTC — "
+                    + ("the figures have not changed since." if same else "**the figures have changed since; review again.**"))
+    if services.can(role, "signoff") and not preview:
+        ok = st.checkbox("I have reviewed the figures, their source rows, the excluded rows and the assumptions.")
+        if st.button("Sign off this week's desk", disabled=not ok, type="primary"):
+            with state.engine().begin() as conn:
+                services.sign_off(conn, ws["id"], user, digest, desk.facts())
+            st.toast("Signed off and recorded in the audit log.")
+            st.rerun()
+    elif not services.can(role, "signoff"):
+        st.caption("Only the Owner / CFO can sign off. Nothing is acted on automatically.")
+
+
+def test_decision(user, ws, role, fc):
+    st.markdown("#### Test a decision before acting")
+    st.caption("Hypothetical only: the uploaded workbook and the verified data are never changed.")
+    kind = st.selectbox("Decision", ["collect_overdue", "delay_receipt", "reschedule_bill", "short_term_loan"], format_func=SCENARIO_KINDS.get, key="sc_kind")
+    cur = fc.currency
+    scenario = None
+    if kind == "delay_receipt":
+        opts = [e for e in fc.events if e.dataset == "receivables"]
+        if not opts:
+            st.caption("No customer receipts fall inside the forecast window.")
+        else:
+            e = st.selectbox("Receipt", opts, format_func=lambda e: f"{e.label} · {fmt_money(e.amount, cur)} due {e.day:%d %b}")
+            days = st.slider("Days late", 1, 45, 14)
+            scenario = Scenario(kind, e.key, days=days)
+    elif kind == "collect_overdue":
+        if not fc.candidates:
+            st.caption("No overdue customer invoices.")
+        else:
+            e = st.selectbox("Overdue invoice", fc.candidates, format_func=lambda e: f"{e.label} · {fmt_money(e.amount, cur)} ({e.note})")
+            on = st.date_input("Collected on", fc.as_of + timedelta(days=3), min_value=fc.as_of, max_value=fc.end.day)
+            scenario = Scenario(kind, e.key, on=on)
+    elif kind == "reschedule_bill":
+        opts = [e for e in fc.events if e.dataset == "payables"]
+        if not opts:
+            st.caption("No supplier bills fall inside the forecast window.")
+        else:
+            e = st.selectbox("Supplier bill", opts, format_func=lambda e: f"{e.label} · {fmt_money(-e.amount, cur)} on {e.day:%d %b}")
+            on = st.date_input("Pay on", e.day + timedelta(days=14), min_value=fc.as_of)
+            scenario = Scenario(kind, e.key, on=on)
+    else:
+        a, b, c = st.columns(3)
+        amount = a.number_input(f"Amount ({cur})", min_value=1000.0, value=20000.0, step=1000.0)
+        rate = b.number_input("Annual rate %", min_value=0.0, max_value=40.0, value=9.0, step=0.5)
+        months = c.number_input("Term (months)", min_value=1, max_value=60, value=6)
+        on = st.date_input("Received on", fc.as_of + timedelta(days=2), min_value=fc.as_of, max_value=fc.end.day)
+        scenario = Scenario(kind, "loan", on=on, amount=Decimal(str(amount)), rate=float(rate), months=int(months))
+    if scenario is None:
+        return
+    b1, b2, _ = st.columns([1, 1, 3])
+    if b1.button("Run test"):
+        try:
+            st.session_state["scenario_result"] = run_scenario(fc, scenario)
+        except ValueError as exc:
+            st.error(str(exc))
+    if b2.button("Clear test"):
+        st.session_state.pop("scenario_result", None)
+        st.rerun()
+    result = st.session_state.get("scenario_result")
+    if result is not None and result.base.as_of == fc.as_of:
+        st.markdown(f"**Scenario (not real):** {result.label}")
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Lowest balance", fmt_money(result.test.low.balance, cur), f"{result.low_change:+,.0f} vs baseline")
+        m2.metric("Balance on day 30", fmt_money(result.test.end.balance, cur), f"{result.end_change:+,.0f}")
+        first = result.test.first_shortfall
+        m3.metric("First day below buffer", first.day.strftime("%a %d %b") if first else "None",
+                  ("was " + result.base.first_shortfall.day.strftime("%d %b")) if result.base.first_shortfall else None,
+                  delta_color="off")
+        if services.can(role, "scenario") and st.button("Save this test to the audit trail"):
+            with state.engine().begin() as conn:
+                services.save_scenario(conn, ws["id"], user, result.scenario.to_json(), {
+                    "label": result.label, "low_change": str(result.low_change),
+                    "test_low": str(result.test.low.balance), "base_low": str(result.base.low.balance),
+                    "as_of": result.base.as_of.isoformat()})
+            st.toast("Scenario saved. The workbook was not changed.")

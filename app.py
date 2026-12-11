@@ -1,53 +1,123 @@
+"""ClearView — Weekly cash & margin Decision Desk for UAE SMEs."""
 from pathlib import Path
 
 import streamlit as st
 import streamlit.components.v1 as components
 
-st.set_page_config(
-    page_title="ClearView Business Intelligence",
-    page_icon="◈",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
+st.set_page_config(page_title="ClearView Business Intelligence", page_icon="◈", layout="wide",
+                   initial_sidebar_state="collapsed")
 
-def clear_samples():
-    st.session_state["finance_sample"] = False
-    st.session_state["operations_sample"] = False
+from clearview import services  # noqa: E402
+from clearview.ui import state, theme  # noqa: E402
+
+theme.inject()
+MASTHEAD = Path(__file__).with_name("masthead.html").read_text(encoding="utf-8")
+PERSONAS = {"owner": "Mariam · Owner / CFO", "accountant": "Rahul · Accountant / Maker", "operations": "Yousef · Operations Lead"}
 
 
-masthead = st.container()
+def masthead(scene: str):
+    components.html(MASTHEAD.replace("__SCENE__", scene), height=290)
 
-workspace = st.radio(
-    "Choose a ClearView workspace",
-    ["Finance", "Business operations"],
-    horizontal=True,
-    on_change=clear_samples,
-)
 
-scene = "finance" if workspace == "Finance" else "operations"
-masthead_html = Path(__file__).with_name("masthead.html").read_text(encoding="utf-8")
-with masthead:
-    components.html(masthead_html.replace("__SCENE__", scene), height=290)
+def landing():
+    masthead("finance")
+    st.markdown('<div class="cv-hero"><h2>What needs my attention this week?</h2><p>ClearView reads the Excel or CSV '
+                'exports you already have, asks you to confirm what each column means, and builds one auditable weekly '
+                'desk: overdue receipts, supplier payments, a 30-day cash-buffer forecast and job margins — every '
+                'number linked to its source rows.</p></div>', unsafe_allow_html=True)
+    c1, c2 = st.columns([1, 2])
+    c1.button("Enter Live Sandbox  →", type="primary", on_click=state.enter_sandbox, width="stretch",
+              help="Opens a private, pre-loaded fictional UAE garage & transport business. No sign-up. Deleted after 24 hours.")
+    c2.markdown('<div class="cv-note">One click, no login: you become <b>Mariam Haddad, Owner / CFO</b> of a fictional '
+                'Dubai garage &amp; transport company, and can switch to the Accountant or Operations Lead at any time.</div>',
+                unsafe_allow_html=True)
+    st.markdown('<div class="cv-steps"><div><b>1 · Review</b>Overdue receipts, bills due and the cash low point — open any '
+                'card to see the formula and source rows.</div><div><b>2 · Test a decision</b>Collect an overdue invoice or '
+                'move a bill and compare with the baseline. The workbook never changes.</div><div><b>3 · Sign off &amp; export</b>'
+                'Record the owner sign-off, then download the management PDF, Excel or JSON.</div></div>', unsafe_allow_html=True)
+    tab_guide, tab_in, tab_new = st.tabs(["Executive overview & UAE guide", "Sign in", "Create a workspace"])
+    with tab_in:
+        with st.form("signin"):
+            email = st.text_input("Email")
+            pw = st.text_input("Password", type="password")
+            if st.form_submit_button("Sign in"):
+                err = state.sign_in(email, pw)
+                if err:
+                    st.error(err)
+                else:
+                    st.rerun()
+    with tab_new:
+        with st.form("register"):
+            name = st.text_input("Your name")
+            company = st.text_input("Business name")
+            email = st.text_input("Work email")
+            pw = st.text_input("Password (10+ characters)", type="password")
+            if st.form_submit_button("Create workspace"):
+                err = state.register(name, email, pw, company)
+                if err:
+                    st.error(err)
+                else:
+                    st.rerun()
+        st.caption("Your workspace starts empty and you are its Owner / CFO.")
+    with tab_guide:
+        from clearview.ui import guide_page
+        guide_page.render(False)
 
-if scene == "finance":
-    demo_name = "ClearView_Finance_Demo.xlsx"
-    demo_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-else:
-    demo_name = "ClearView_Business_Operations_Demo.docx"
-    demo_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-st.download_button(
-    "Download client demo",
-    data=(Path(__file__).with_name("data") / demo_name).read_bytes(),
-    file_name=demo_name,
-    mime=demo_mime,
-    on_click="ignore",
-    help="Fictional Cedarline Fixtures data. Upload the downloaded file in this workspace to try the client presentation.",
-)
+def session_bar(user, ws, role):
+    left, right = st.columns([6, 1])
+    with left:
+        st.markdown(f'<div class="cv-bar"><div><span>Signed in as</span> <b>{theme.esc(user["name"])}</b> · '
+                    f'<span class="cv-tag" style="color:{theme.TEAL}">{theme.esc(services.ROLES[role])}</span> '
+                    f'<span>· {theme.esc(ws["name"])}{" · private sandbox, deleted after 24 h" if ws["is_sandbox"] else ""}'
+                    f'</span></div></div>', unsafe_allow_html=True)
+    with right:
+        st.button("Sign out", on_click=state.sign_out, width="stretch")
+    if ws["is_sandbox"]:
+        key = f"persona_{role}"
 
-if workspace == "Finance":
-    from finance_workspace import render
-else:
-    from operations import render
+        def switch():
+            if st.session_state.get(key):
+                state.switch_persona(st.session_state[key])
+        st.segmented_control("Switch role (sandbox)", list(PERSONAS), format_func=PERSONAS.get, default=role, key=key,
+                             on_change=switch)
 
-render()
+
+def main():
+    if st.query_params.get("sandbox") == "1" and not state.signed_in():
+        state.enter_sandbox()
+        st.query_params.clear()
+    if not state.signed_in():
+        landing()
+        return
+    user, ws, role = state.current()
+    page = state.page()
+    masthead("operations" if page == "Operations" else "finance")
+    session_bar(user, ws, role)
+    if st.session_state.pop("flash", None) == "sandbox":
+        st.toast("Sandbox ready — fictional data, private to you.")
+    choice = st.segmented_control("Go to", state.PAGES, default=page, key=f"nav_{page}", label_visibility="collapsed")
+    if choice and choice != page:
+        state.go(choice)
+        st.rerun()
+    if ws["is_sandbox"] and page == "Decision Desk":
+        st.markdown('<div class="cv-steps"><div><b>Step 1 · Review</b>Open “Show calculation &amp; source rows” on any card.</div>'
+                    '<div><b>Step 2 · Test</b>In “Test a decision”, try collecting the overdue Desert Line invoice.</div>'
+                    '<div><b>Step 3 · Sign off &amp; export</b>Sign off at the bottom, then Reports › Management PDF.</div></div>',
+                    unsafe_allow_html=True)
+    if page == "Decision Desk":
+        from clearview.ui import desk_page
+        desk_page.render(user, ws, role)
+    elif page == "Data & Mapping":
+        from clearview.ui import data_page
+        data_page.render(user, ws, role)
+    elif page == "Guide":
+        from clearview.ui import guide_page
+        guide_page.render(True, role)
+    else:
+        from clearview.ui import other_pages
+        {"Operations": other_pages.operations, "Reports": other_pages.reports_page,
+         "Governance": other_pages.governance}[page](user, ws, role)
+
+
+main()

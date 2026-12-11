@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# local database and encrypted backups (never commit workspace data)
+data/*.db
+data/*.db-*
+backups/
+*.cvbak
+.streamlit/secrets.toml
