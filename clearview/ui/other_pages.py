@@ -10,6 +10,7 @@ from . import state
 from .desk_page import ROW_COLUMNS, load_desk
 from .theme import kpi_value, table
 from .visuals import margin_by_category, margin_sculpture
+from .webgl import margin_crown
 
 
 def operations(user, ws, role):
@@ -36,7 +37,11 @@ def operations(user, ws, role):
         rows.append({"source": jobs.source(), "row": r.row, "reference": v.get("reference"), "category": v.get("category"),
                      "date": v["date"], "revenue": v["revenue"], "cost": v["cost"], "margin_pct": v["margin_pct_computed"],
                      "sheet_margin_pct": v.get("margin_pct")})
-    t1, t2 = st.tabs(["3D margin sculpture", "By service line"])
+    t0, t1, t2 = st.tabs(["Margin crown (3D)", "Revenue × cost × margin", "By service line"])
+    with t0:
+        margin_crown(rows, float(s["margin_floor_pct"]), None if m.value is None else float(m.value))
+        st.caption("Each crystal shard is one job: height = computed margin, width = revenue. The copper ring is your margin "
+                   "floor; the glass core fills to the overall margin.")
     with t1:
         st.plotly_chart(margin_sculpture(rows, float(s["margin_floor_pct"])), width="stretch", config={"displaylogo": False})
         st.caption("Each stem is one job: revenue × cost × computed margin. The copper plane is your margin floor.")

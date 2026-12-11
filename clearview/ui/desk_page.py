@@ -10,8 +10,9 @@ from .. import briefing, services
 from ..cashdesk import SCENARIO_KINDS, Scenario, run_scenario
 from ..desk import build
 from . import state
-from .theme import esc, fmt_money, kpi_value, table, tag
-from .visuals import forecast_chart, sculpture
+from .theme import aging, arc, esc, fmt_money, kpi_value, ring, spark, table, tag
+from .visuals import forecast_chart
+from .webgl import cash_sculpture
 
 ROW_COLUMNS = {
     "overdue_receivables": {"party": "Customer", "reference": "Invoice", "due_date": "Due", "days_overdue": "Days late",
@@ -34,10 +35,29 @@ def load_desk(conn, ws: dict, preview: bool):
     return build(data, ws["settings_json"], opening, state.today(), ws["frozen_json"]), data, meta
 
 
-def kpi_card(k, help_text: str = ""):
+def micro(k, desk) -> str:
+    """A small graphic for each card, drawn from the same rows the card counts."""
+    s = desk.settings
+    if k.key == "cash_low" and desk.forecast is not None:
+        return spark([float(d.balance) for d in desk.forecast.days],
+                     None if desk.forecast.buffer is None else float(desk.forecast.buffer))
+    if k.key in ("overdue_receivables", "payables_week"):
+        return aging([r.get("days_overdue", 0) for r in k.rows])
+    if k.key == "receivables_week" and k.rows:
+        return spark([float(sum(r["amount"] for r in k.rows if (r["due_date"] - desk.as_of).days <= i))
+                      for i in range(s["week_days"])])
+    if k.key == "job_margin":
+        return arc(None if k.value is None else float(k.value), float(s["margin_floor_pct"]), worse_below=True)
+    if k.key == "discount":
+        return arc(None if k.value is None else float(k.value), float(s["discount_ceiling_pct"]), worse_below=False)
+    return ""
+
+
+def kpi_card(k, desk=None):
     with st.container(border=True):
+        graphic = micro(k, desk) if desk is not None else ""
         st.markdown(f'<div class="cv-kpi">{tag(k.severity)}<div class="t" style="margin-top:8px">{esc(k.title)}</div>'
-                    f'<div class="v">{esc(kpi_value(k))}</div><div class="h">{esc(k.headline)}</div>'
+                    f'<div class="row"><div class="v">{esc(kpi_value(k))}</div>{graphic}</div><div class="h">{esc(k.headline)}</div>'
                     f'<div class="p">{esc(k.period)}</div></div>', unsafe_allow_html=True)
         with st.expander("Show calculation & source rows"):
             st.markdown(f"**Formula** — {k.formula or '—'}")
@@ -67,7 +87,7 @@ def render(user: dict, ws: dict, role: str):
     with state.engine().begin() as conn:
         desk, data, meta = load_desk(conn, ws, preview)
     c = desk.completeness
-    st.markdown(f'<div class="cv-badge"><span class="pct">{c.pct}%</span><b>Data completeness & excluded rows</b>'
+    st.markdown(f'<div class="cv-badge">{ring(c.pct, "Data completeness")}<b>Data completeness & excluded rows</b>'
                 f'<span class="sep">|</span>{c.used} rows used<span class="sep">·</span>'
                 f'<span style="color:#F1C9A8">{c.problems} excluded (unknown ≠ 0)</span><span class="sep">·</span>'
                 f'{c.other_currency} in other currencies<span class="sep">·</span>{c.by_rule} paid/closed left out</div>',
@@ -110,7 +130,7 @@ def render(user: dict, ws: dict, role: str):
         cols = st.columns(3, gap="medium")
         for col, key in zip(cols, row):
             with col:
-                kpi_card(desk.kpis[key])
+                kpi_card(desk.kpis[key], desk)
 
     fc = desk.forecast
     st.markdown("### 30-day cash buffer forecast")
@@ -119,13 +139,16 @@ def render(user: dict, ws: dict, role: str):
     else:
         compare = st.session_state.get("scenario_result")
         compare_fc = compare.test if compare is not None and compare.base.as_of == fc.as_of else None
-        tab_chart, tab_3d = st.tabs(["Chart", "3D sculpture"])
+        tab_3d, tab_chart = st.tabs(["3D cash sculpture", "Chart"])
+        with tab_3d:
+            cash_sculpture(fc, compare_fc)
+            st.caption("Each glass column is one day's closing balance; the glowing ribbon traces the balance, motes rising are "
+                       "money in, motes falling are money out, and the shimmering copper sheet is your buffer. "
+                       + ("The copper ribbon and wireframes show the tested decision. " if compare_fc else "")
+                       + "Same numbers as the chart.")
         with tab_chart:
             st.plotly_chart(forecast_chart(fc, compare_fc, ws["frozen_json"]), width="stretch",
                             config={"displaylogo": False, "scrollZoom": True})
-        with tab_3d:
-            sculpture(compare_fc or fc)
-            st.caption("Each column is one day's closing balance; spheres are money in, octahedra money out. Same numbers as the chart.")
         with st.expander("Forecast assumptions and rows left out"):
             for a in fc.assumptions:
                 st.markdown(f"- {a}")

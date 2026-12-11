@@ -25,6 +25,9 @@ def landing():
                 'exports you already have, asks you to confirm what each column means, and builds one auditable weekly '
                 'desk: overdue receipts, supplier payments, a 30-day cash-buffer forecast and job margins — every '
                 'number linked to its source rows.</p></div>', unsafe_allow_html=True)
+    from clearview.ui.webgl import hero
+    hero(height=340, copy='<div style="position:absolute;left:18px;bottom:14px;z-index:3;color:#93A1A8;font-size:12px">'
+                          'Six scattered spreadsheets → one 30-day decision desk. Teal: above your cash buffer · copper: below it.</div>')
     c1, c2 = st.columns([1, 2])
     c1.button("Enter Live Sandbox  →", type="primary", on_click=state.enter_sandbox, width="stretch",
               help="Opens a private, pre-loaded fictional UAE garage & transport business. No sign-up. Deleted after 24 hours.")

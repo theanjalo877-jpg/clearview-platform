@@ -2,69 +2,20 @@
 from __future__ import annotations
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 from . import state
+from .webgl import hero
 
-PARALLAX = r"""
-<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;background:#07080A;overflow:hidden;font-family:system-ui,sans-serif;color:#E8EEF0}
-.stage{position:relative;height:520px;overflow:hidden;border-radius:22px;background:#07080A}
-.layer{position:absolute;inset:-12%;will-change:transform}
-.l1{background:radial-gradient(60% 50% at 70% 60%,#14B8A633,transparent 70%),radial-gradient(40% 40% at 20% 30%,#C87D4B26,transparent 70%)}
-.l2 svg,.l3 svg{width:100%;height:100%}
-.copy{position:absolute;z-index:3;left:6%;top:12%;max-width:620px;will-change:transform,opacity;text-shadow:0 2px 18px #07080A}
-.copy small{color:#14B8A6;letter-spacing:.18em;text-transform:uppercase;font-weight:700;font-size:12px}
-.copy h2{font-size:clamp(26px,3.6vw,44px);line-height:1.02;margin:10px 0 14px;letter-spacing:-.03em}
-.copy p{color:#B7C3C8;font-size:16px;line-height:1.6;margin:0}
-.hint{position:absolute;top:16px;right:5%;color:#93A1A8;font-size:12px}
-@media(prefers-reduced-motion:reduce){.layer,.copy{transform:none!important}}
-</style></head><body><div class="stage">
-<div class="layer l1"></div>
-<div class="layer l2"><svg viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid slice">
- <g stroke="#14B8A6" stroke-opacity=".35" fill="none">
-  <path d="M0 470 C 160 430 240 300 380 330 S 600 450 720 300 S 900 180 1000 220" stroke-width="2"/>
-  <path d="M0 500 C 180 470 260 360 400 380 S 620 480 740 350 S 900 260 1000 280" stroke-width="1" stroke-opacity=".2"/></g>
- <g fill="#14B8A6" fill-opacity=".9">__BARS__</g></svg></div>
-<div class="layer l3"><svg viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid slice">
- <line x1="0" x2="1000" y1="490" y2="490" stroke="#C87D4B" stroke-dasharray="8 6" stroke-width="2"/>
- <text x="980" y="480" fill="#C87D4B" font-size="16" text-anchor="end">minimum cash buffer</text>
- <circle cx="660" cy="547" r="9" fill="#C87D4B"/><circle cx="660" cy="547" r="22" fill="none" stroke="#C87D4B" stroke-opacity=".5"/>
-</svg></div>
-<div class="copy"><small>Executive overview</small><h2>Scattered spreadsheets → one auditable weekly cash & margin decision desk.</h2>
-<p>For UAE SMEs — garages, passenger transport and trading — that need to know, every week, what needs attention before cash runs short.</p></div>
-<div class="hint">Scroll the page — the view zooms with you.</div>
-</div>
-<script>
-const bars=[...Array(30)].map((_,i)=>{const h=[150,160,140,175,165,150,180,180,90,90,90,82,72,72,118,100,48,48,48,40,100,130,130,130,130,130,110,110,110,110][i];
- return `<rect x="${40+i*31}" y="${600-h*1.1}" width="18" height="${h*1.1}" rx="3" fill="${h<100?'#C87D4B':'#14B8A6'}" fill-opacity=".85"/>`}).join('');
-document.querySelector('.l2 g[fill]').innerHTML=bars;
-const L=[...document.querySelectorAll('.layer')], copy=document.querySelector('.copy');
-const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-function apply(p){ // p: 0 when hero top at viewport top, 1 when scrolled one hero-height past
-  p=Math.max(-0.4,Math.min(1.2,p));
-  L[0].style.transform=`scale(${1+p*.10})`;
-  L[1].style.transform=`translateY(${p*-40}px) scale(${1+p*.35})`;
-  L[2].style.transform=`translateY(${p*-80}px) scale(${1+p*.6})`;
-  copy.style.transform=`translateY(${p*60}px) scale(${1-p*.08})`; copy.style.opacity=String(1-Math.max(0,p)*.9);
-}
-if(!reduced){
- let host=null; try{ host=window.frameElement; }catch(e){}
- if(host){
-  const pwin=window.parent;
-  const tick=()=>{const r=host.getBoundingClientRect(); apply(-r.top/Math.max(1,r.height));};
-  pwin.addEventListener('scroll',tick,{passive:true,capture:true}); pwin.addEventListener('resize',tick); tick();
-  setInterval(tick,400);
- } else {
-  document.addEventListener('wheel',e=>{window.__p=Math.max(0,Math.min(1,(window.__p||0)+e.deltaY/1200));apply(window.__p)},{passive:true});
- }
-}
-</script></body></html>
-"""
+COPY = ('<div style="position:absolute;left:6%;top:9%;max-width:600px;z-index:3;pointer-events:none;text-shadow:0 2px 20px #07080A">'
+        '<div style="color:#14B8A6;letter-spacing:.18em;text-transform:uppercase;font-weight:700;font-size:12px">Executive overview</div>'
+        '<div style="font-size:clamp(24px,3.4vw,42px);line-height:1.05;font-weight:800;letter-spacing:-.03em;margin:10px 0 12px">'
+        'Scattered spreadsheets → one auditable weekly cash &amp; margin decision desk.</div>'
+        '<div style="color:#B7C3C8;font-size:15px;line-height:1.6">For UAE SMEs: garages, passenger transport and trading.</div></div>'
+        '<div style="position:absolute;right:16px;top:12px;color:#6b7a80;font-size:11.5px;z-index:3">Scroll the page to assemble and zoom</div>')
 
 
 def render(signed_in: bool, role: str | None = None):
-    components.html(PARALLAX, height=530)
+    hero(height=520, copy=COPY, auto_morph=0.25, look_x=3.0)
     st.markdown("## 1 · What ClearView is, and why")
     st.markdown(
         "ClearView turns the spreadsheets a small business already exports — customer invoices, supplier bills, planned "
