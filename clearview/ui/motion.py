@@ -92,7 +92,7 @@ ENGINE = r"""
 
   const PIN_MARK = 'id="cv-' + 'scrolly"';
   const mobile = () => W.innerWidth < 760;
-  let items = [], scroller = null, ticking = false, mx = 0, my = 0;
+  let items = [], scroller = null, ticking = false, mx = 0, my = 0, dead = false;
 
   function kids(el) { return el ? Array.from(el.children) : []; }
   function add(el, order, kind) {
@@ -148,6 +148,7 @@ ENGINE = r"""
     dock.classList.toggle('dim', d.left < b.right - pad);
   }
   function rescan() {
+    if (dead) return;
     countUp(); dockGuard();
     const root = D.querySelector('[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"]');
     scroller = D.querySelector('[data-testid="stMain"]') || D.scrollingElement;
@@ -167,6 +168,7 @@ ENGINE = r"""
   const ease = t => 1 - Math.pow(1 - t, 3);
   function frame() {
     ticking = false;
+    if (dead) return;
     const vh = W.innerHeight, amp = mobile() ? .6 : 1;
     const st = scroller ? scroller.scrollTop : 0;
     const total = scroller ? Math.max(1, scroller.scrollHeight - scroller.clientHeight) : 1;
@@ -210,15 +212,28 @@ ENGINE = r"""
   function schedule() { if (!ticking) { ticking = true; W.requestAnimationFrame(frame); } }
 
   D.addEventListener('scroll', schedule, { capture: true, passive: true });
-  W.addEventListener('resize', () => { rescan(); }, { passive: true });
-  W.addEventListener('pointermove', e => { mx = e.clientX / W.innerWidth - .5; my = e.clientY / W.innerHeight - .5; schedule(); }, { passive: true });
+  const onResize = () => rescan();
+  const onMove = e => { mx = e.clientX / W.innerWidth - .5; my = e.clientY / W.innerHeight - .5; schedule(); };
+  W.addEventListener('resize', onResize, { passive: true });
+  W.addEventListener('pointermove', onMove, { passive: true });
   let pending = 0;
   const quiet = '.js-plotly-plot,[data-testid="stDataFrame"],[data-testid="stDataFrameResizable"],#cv-depth,#cv-anloris,[data-baseweb]';
-  new MutationObserver(muts => {
+  const mo = new MutationObserver(muts => {
     if (!muts.some(m => m.target.nodeType === 1 && !m.target.closest(quiet))) return;
     clearTimeout(pending); pending = setTimeout(rescan, 140);
-  }).observe(D.body, { childList: true, subtree: true });
-  W.__cvMotion = { rescan, tint };
+  });
+  mo.observe(D.body, { childList: true, subtree: true });
+  // A redeploy does not reload an open tab, so the loader tears this engine down when a newer one arrives.
+  function destroy() {
+    dead = true; mo.disconnect(); clearTimeout(pending);
+    D.removeEventListener('scroll', schedule, { capture: true });
+    W.removeEventListener('resize', onResize); W.removeEventListener('pointermove', onMove);
+    items.forEach(i => { i.el.classList.remove('cv-m', 'cv-stage'); i.el.style.transform = ''; i.el.style.opacity = ''; i.el.style.willChange = ''; i.el.style.filter = ''; });
+    items = [];
+    [css, depth, D.getElementById('cv-anloris'), D.getElementById('cv-motion')].forEach(e => e && e.remove());
+    delete W.__cvMotion;
+  }
+  W.__cvMotion = { rescan, tint, destroy, ver: W.__cvMotionWant };
   rescan();
 })();
 """
@@ -228,7 +243,21 @@ LOADER = """<!doctype html><html><body><script>
   try {
     const P = window.parent, D = P.document;
     P.__cvDockCfg = %s; P.__cvTint = %s;
-    if (P.__cvMotion) { P.__cvMotion.tint(P.__cvTint); P.__cvMotion.rescan(); return; }
+    const want = %s, M = P.__cvMotion;
+    if (M && M.ver === want) { M.tint(P.__cvTint); M.rescan(); return; }
+    if (M) {
+      // An older engine from before a redeploy is still running in this tab: replace it.
+      if (typeof M.destroy === 'function') M.destroy();
+      else {
+        // Engines older than this mechanism cannot be torn down cleanly: reload the tab once for this version.
+        const key = 'cv-motion-reload:' + want;
+        let tried = true; try { tried = !!P.sessionStorage.getItem(key); if (!tried) P.sessionStorage.setItem(key, '1'); } catch (e) {}
+        if (!tried) { P.location.reload(); return; }
+        ['cv-motion-css', 'cv-depth', 'cv-anloris', 'cv-motion'].forEach(id => { const e = D.getElementById(id); if (e) e.remove(); });
+        delete P.__cvMotion;
+      }
+    }
+    P.__cvMotionWant = want;
     const s = D.createElement('script');
     s.id = 'cv-motion';
     s.textContent = %s;
@@ -261,6 +290,9 @@ def tint_for(seed: str) -> str:
     return f"{round(r * 255)},{round(g * 255)},{round(b * 255)}"
 
 
+ENGINE_VERSION = hashlib.sha256(ENGINE.encode()).hexdigest()[:12]
+
+
 def install(seed: str = ""):
     """Call once per run, at the top of the page. `seed` (workspace + data digest) shifts the ambient tint."""
-    components.html(LOADER % (json.dumps(dock_config()), json.dumps(tint_for(seed)), json.dumps(ENGINE)), height=0)
+    components.html(LOADER % (json.dumps(dock_config()), json.dumps(tint_for(seed)), json.dumps(ENGINE_VERSION), json.dumps(ENGINE)), height=0)

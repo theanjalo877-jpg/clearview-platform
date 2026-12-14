@@ -7,6 +7,7 @@
 * The dock is plain links only; the WhatsApp number and portfolio URL come from settings and are never guessed.
 """
 from decimal import Decimal
+import re
 from pathlib import Path
 
 import pytest
@@ -220,3 +221,14 @@ def test_brand_never_uses_the_bi_suffix():
     for f in files:
         if f.exists():
             assert not re.search(r"\bBI\b", f.read_text(encoding="utf-8")), f
+
+
+def test_open_tabs_pick_up_a_redeployed_engine():
+    """A redeploy does not reload an open tab, so the loader must replace an older engine instead of reusing it:
+    otherwise the previous dock (bottom 16px, under "Manage app") stays on screen after a fix ships."""
+    from clearview.ui import motion as m
+    assert re.fullmatch(r"[0-9a-f]{12}", m.ENGINE_VERSION)
+    assert "M.ver === want" in m.LOADER and "M.destroy()" in m.LOADER
+    assert "P.location.reload()" in m.LOADER and "sessionStorage" in m.LOADER  # once per version, no loop
+    assert "function destroy()" in m.ENGINE and "mo.disconnect()" in m.ENGINE
+    assert m.LOADER.count("%s") == 4
