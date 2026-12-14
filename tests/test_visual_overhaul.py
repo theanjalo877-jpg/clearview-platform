@@ -209,3 +209,14 @@ def test_dock_sits_above_streamlits_manage_app_button():
 def test_masthead_has_no_clipart_or_3d_props():
     page = (ROOT / "masthead.html").read_text()
     assert "#0F172A" in page and "three.module" not in page and "calculator" not in page.lower()
+
+
+def test_brand_never_uses_the_bi_suffix():
+    """The product is "ClearView" only: "BI" must not appear as a word anywhere user-facing."""
+    import re
+    root = Path(__file__).resolve().parents[1]
+    files = [root / "masthead.html", root / "app.py", root / "README.md"]
+    files += sorted((root / "clearview").rglob("*.py"))
+    for f in files:
+        if f.exists():
+            assert not re.search(r"\bBI\b", f.read_text(encoding="utf-8")), f
