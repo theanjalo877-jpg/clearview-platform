@@ -8,6 +8,7 @@ import colorsys
 import hashlib
 import json
 import os
+from urllib.parse import quote
 
 import streamlit.components.v1 as components
 
@@ -39,26 +40,48 @@ ENGINE = r"""
   .stMainBlockContainer{padding-bottom:140px!important}
   :root{--cv-tint:29,78,216}
   #cv-depth .glow{transition:background 1.2s ease}
-  /* ANLORIS dock: a vertical icon pill at bottom 76px / right 20px, clear of Streamlit Cloud's "Manage app" button
-     (bottom-right, ~16px) and, at desktop widths, in the gutter beside the content column. */
-  #cv-anloris{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));z-index:999990;
-     display:flex;flex-direction:column;align-items:center;gap:6px;padding:7px;border-radius:999px;
-     background:linear-gradient(180deg,#0F172A,#131C31);box-shadow:0 0 0 1px rgba(148,163,184,.22),0 18px 40px -12px rgba(2,6,23,.55);
-     font:600 12.5px/1 Inter,-apple-system,"Segoe UI",sans-serif;animation:cvDockIn .6s cubic-bezier(.2,.8,.2,1) both;transition:opacity .3s}
-  #cv-anloris .brand{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font:800 15px/1 Sora,Inter,sans-serif;color:#0F172A;
-     background:conic-gradient(from 200deg,#34D399,#FBBF24,#38BDF8,#34D399);box-shadow:0 0 18px -4px #34D399}
-  #cv-anloris a{position:relative;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#E2E8F0;text-decoration:none;
+  /* ATW. STUDIO contact dock, as on the portfolio: the standing figure (the portfolio's own three frames, cross-faded on the
+     same 7 s cycle: look, point across, point up the column) beside a column of Email, LinkedIn, WhatsApp and ATW. buttons (narrow enough for the desktop gutter).
+     Fixed at bottom 76px / right 20px, clear of Streamlit Cloud's "Manage app" button (bottom-right, ~16px). */
+  #cv-dock{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));z-index:9999;
+     display:flex;align-items:flex-end;gap:4px;animation:cvDockIn .6s cubic-bezier(.2,.8,.2,1) backwards;transition:opacity .3s}
+  #cv-dock .guide{position:relative;flex:0 0 54px;width:54px;height:68px;pointer-events:none;filter:drop-shadow(0 3px 5px rgba(12,23,23,.59))}
+  #cv-dock .guide img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:right bottom;opacity:0}
+  #cv-dock .guide img:first-child{opacity:1}
+  @media (prefers-reduced-motion: no-preference){
+    #cv-dock .guide img{animation:cvContactEmail 7s infinite both;transform-origin:50% 94%}
+    #cv-dock .guide img:first-child{animation-name:cvContactLook}
+    #cv-dock .guide img:nth-child(3){animation-name:cvContactWhatsapp}}
+  @keyframes cvContactLook{0%,18%,84%,100%{opacity:1;transform:rotate(-1deg)}23%,79%{opacity:0;transform:rotate(2deg)}}
+  @keyframes cvContactEmail{0%,18%,51%,100%{opacity:0;transform:rotate(0)}23%,46%{opacity:1;transform:rotate(2deg)}}
+  @keyframes cvContactWhatsapp{0%,46%,84%,100%{opacity:0;transform:rotate(0)}51%,79%{opacity:1;transform:rotate(2deg)}}
+  #cv-dock .pill{display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px;border-radius:999px;
+     background:linear-gradient(135deg,#0F172A,#131C31);box-shadow:0 0 0 1px rgba(148,163,184,.22),0 18px 40px -12px rgba(2,6,23,.55)}
+  #cv-dock a{position:relative;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#E2E8F0;text-decoration:none;
      background:rgba(255,255,255,.06);transition:background .2s,transform .2s,color .2s}
-  #cv-anloris a:hover,#cv-anloris a:focus-visible{background:rgba(52,211,153,.18);color:#fff;transform:scale(1.08);outline:none}
-  #cv-anloris a svg{width:18px;height:18px}
-  #cv-anloris a.wa svg{color:#34D399} #cv-anloris a.mail svg{color:#7DD3FC} #cv-anloris a.suite svg{color:#FBBF24}
-  #cv-anloris .lab{position:absolute;right:48px;top:50%;transform:translate(6px,-50%);opacity:0;pointer-events:none;white-space:nowrap;
-     padding:8px 11px;border-radius:10px;background:#0F172A;color:#F8FAFC;box-shadow:0 10px 24px -8px rgba(2,6,23,.6);transition:opacity .18s,transform .18s}
-  #cv-anloris a:hover .lab,#cv-anloris a:focus-visible .lab{opacity:1;transform:translate(0,-50%)}
-  #cv-anloris.dim{opacity:.35} #cv-anloris.dim:hover{opacity:1}
+  #cv-dock a:hover,#cv-dock a:focus-visible{background:rgba(52,211,153,.18);color:#fff;transform:scale(1.08);outline:none}
+  #cv-dock a svg{width:18px;height:18px}
+  #cv-dock a.mail svg{color:#7DD3FC} #cv-dock a.li svg{color:#60A5FA} #cv-dock a.wa svg{color:#34D399}
+  #cv-dock a.atw{font:800 11px/1 Sora,Inter,sans-serif;letter-spacing:-.02em;color:#FBBF24}
+  #cv-dock .lab{position:absolute;right:calc(100% + 10px);top:50%;transform:translate(6px,-50%);opacity:0;pointer-events:none;white-space:nowrap;
+     padding:8px 11px;border-radius:10px;background:#0F172A;color:#F8FAFC;font:600 12.5px/1 Inter,sans-serif;letter-spacing:0;
+     box-shadow:0 10px 24px -8px rgba(2,6,23,.6);transition:opacity .18s,transform .18s}
+  #cv-dock a:hover .lab,#cv-dock a:focus-visible .lab{opacity:1;transform:translate(0,-50%)}
+  #cv-dock.dim{opacity:.35} #cv-dock.dim:hover{opacity:1}
   @keyframes cvDockIn{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}
-  @media (max-width:760px){#cv-anloris{right:12px;padding:5px;gap:4px}#cv-anloris .brand,#cv-anloris a{width:34px;height:34px}}
-  @media (prefers-reduced-motion: reduce){#cv-anloris{animation:none}}
+  /* "← ATW. STUDIO": the way back to the portfolio, in Streamlit's top bar (left side, which the toolbar leaves free). */
+  #cv-atw-back{position:fixed;top:12px;left:max(16px,env(safe-area-inset-left));z-index:999991;display:inline-flex;align-items:center;gap:9px;
+     height:36px;padding:0 16px 0 13px;border-radius:999px;background:linear-gradient(135deg,#0F172A,#1E293B);color:#F8FAFC!important;
+     text-decoration:none!important;font:700 12.5px/1 Sora,Inter,sans-serif;letter-spacing:.12em;white-space:nowrap;
+     box-shadow:0 0 0 1px rgba(251,191,36,.5),0 10px 24px -10px rgba(2,6,23,.6);transition:transform .2s,box-shadow .2s}
+  #cv-atw-back .ar{color:#FBBF24;font-size:15px;letter-spacing:0;transition:transform .2s}
+  #cv-atw-back b{color:#FBBF24;font-weight:800}
+  #cv-atw-back:hover,#cv-atw-back:focus-visible{transform:translateY(-1px);outline:none;box-shadow:0 0 0 1.5px #FBBF24,0 14px 28px -10px rgba(2,6,23,.7)}
+  #cv-atw-back:hover .ar,#cv-atw-back:focus-visible .ar{transform:translateX(-3px)}
+  @media (max-width:760px){#cv-dock{right:12px}#cv-dock .pill{padding:5px;gap:4px}#cv-dock a{width:34px;height:34px}
+     #cv-dock .guide{flex-basis:39px;width:39px;height:52px}
+     #cv-atw-back{top:10px;height:32px;padding:0 13px 0 11px;font-size:11.5px}}
+  @media (prefers-reduced-motion: reduce){#cv-dock{animation:none}}
   @media (prefers-reduced-motion: reduce){#cv-depth i{transform:none!important}}`;
   D.head.appendChild(css);
 
@@ -68,23 +91,43 @@ ENGINE = r"""
   D.body.prepend(depth);
   const [glow, far, dust] = depth.children;
 
-  // ANLORIS concierge dock: plain links only (no fetch, no cookies). Unconfigured links stay hidden.
+  // ATW. STUDIO contact dock and portfolio return pill: plain links only (no fetch, no cookies).
   const CFG = W.__cvDockCfg || {};
   const ico = {
-    wa: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg>',
     mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg>',
-    suite: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>'};
+    li: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4V21H3zM9.5 9.75h3.8v1.6h.06c.53-1 1.83-2.05 3.77-2.05 4.03 0 4.77 2.65 4.77 6.1V21h-4v-4.9c0-1.17-.02-2.68-1.63-2.68-1.64 0-1.89 1.28-1.89 2.6V21h-4z"/></svg>',
+    wa: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg>'};
+  // The portfolio's standing figure, served from the app's static folder: look, point across to the lower buttons, then up the
+  // column (the up pose is the portfolio's pointing frame with the arm raised 45° at the shoulder).
+  const guide = '<span class="guide" aria-hidden="true">' + ['look', 'whatsapp', 'point-up']
+    .map(n => `<img src="./app/static/atw/contact-${n}.webp" alt="" width="202" height="260" decoding="async">`).join('') + '</span>';
   const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const safe = u => /^(https:\/\/|mailto:)/.test(String(u || '')) ? esc(u) : '';
   const links = [];
-  if (CFG.whatsapp) links.push(`<a class="wa" href="https://wa.me/${esc(CFG.whatsapp)}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Direct Concierge">${ico.wa}<span class="lab">WhatsApp Direct Concierge</span></a>`);
-  if (CFG.email) links.push(`<a class="mail" href="mailto:${esc(CFG.email)}" aria-label="Email Advisor">${ico.mail}<span class="lab">Email Advisor</span></a>`);
-  if (CFG.portfolio) links.push(`<a class="suite" href="${esc(CFG.portfolio)}" target="_blank" rel="noopener noreferrer" aria-label="Explore ATW. STUDIO and ANLORIS Suite">${ico.suite}<span class="lab">Explore ATW. STUDIO &amp; ANLORIS Suite</span></a>`);
+  if (safe(CFG.email)) links.push(`<a class="mail" href="${safe(CFG.email)}" aria-label="Email Anjalo">${ico.mail}<span class="lab">Email</span></a>`);
+  if (safe(CFG.linkedin)) links.push(`<a class="li" href="${safe(CFG.linkedin)}" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn">${ico.li}<span class="lab">LinkedIn</span></a>`);
+  if (safe(CFG.whatsapp)) links.push(`<a class="wa" href="${safe(CFG.whatsapp)}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp">${ico.wa}<span class="lab">WhatsApp</span></a>`);
+  if (safe(CFG.portfolio)) links.push(`<a class="atw" href="${safe(CFG.portfolio)}" target="_blank" rel="noopener noreferrer" aria-label="ATW. STUDIO portfolio">ATW.<span class="lab">ATW. STUDIO portfolio</span></a>`);
   if (links.length) {
     const dock = D.createElement('nav');
-    dock.id = 'cv-anloris';
-    dock.setAttribute('aria-label', 'ANLORIS concierge');
-    dock.innerHTML = '<span class="brand" title="ANLORIS" aria-hidden="true">A</span>' + links.join('');
+    dock.id = 'cv-dock';
+    dock.setAttribute('aria-label', 'Contact ATW. STUDIO');
+    dock.innerHTML = guide + '<span class="pill">' + links.join('') + '</span>';
     D.body.appendChild(dock);
+  }
+  if (safe(CFG.back)) {
+    const back = D.createElement('a');
+    back.id = 'cv-atw-back';
+    back.href = CFG.back; back.target = '_top'; back.rel = 'noopener';
+    back.setAttribute('aria-label', 'Back to the ATW. STUDIO portfolio');
+    back.innerHTML = '<span class="ar" aria-hidden="true">←</span><span><b>ATW.</b> STUDIO</span>';
+    // Leave the whole tab for the portfolio. Where the host frame forbids that, open it in a new tab instead.
+    back.addEventListener('click', e => {
+      if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;  // new-tab / new-window clicks work as usual
+      e.preventDefault();
+      try { W.top.location.assign(back.href); } catch (err) { W.open(back.href, '_blank', 'noopener'); }
+    });
+    D.body.appendChild(back);
   }
   // Ambient accent: a subtle tint that shifts when a new workspace or dataset loads.
   function tint(rgb) { if (rgb) D.documentElement.style.setProperty('--cv-tint', rgb); }
@@ -140,12 +183,18 @@ ENGINE = r"""
         el.textContent = k < 1 ? fmt(v * e) : final; if (k < 1) W.requestAnimationFrame(step); })(t0);
     });
   }
-  // Where the dock has no free gutter (narrow screens), it dims while content passes under it.
+  // The dock fades only while page content actually passes under it (it stays crisp over empty space).
   function dockGuard() {
-    const dock = D.getElementById('cv-anloris'), box = D.querySelector('[data-testid="stMainBlockContainer"]');
-    if (!dock || !box) return;
-    const d = dock.getBoundingClientRect(), b = box.getBoundingClientRect(), pad = parseFloat(getComputedStyle(box).paddingRight) || 0;
-    dock.classList.toggle('dim', d.left < b.right - pad);
+    const dock = D.getElementById('cv-dock');
+    if (!dock) return;
+    const d = dock.getBoundingClientRect();
+    let hit = false;
+    for (const el of D.querySelectorAll('[data-testid="stMainBlockContainer"] [data-testid="stElementContainer"]')) {
+      if (el.offsetHeight < 4) continue;
+      const r = el.getBoundingClientRect();
+      if (r.left < d.right && d.left < r.right && r.top < d.bottom && d.top < r.bottom) { hit = true; break; }
+    }
+    dock.classList.toggle('dim', hit);
   }
   function rescan() {
     if (dead) return;
@@ -217,7 +266,7 @@ ENGINE = r"""
   W.addEventListener('resize', onResize, { passive: true });
   W.addEventListener('pointermove', onMove, { passive: true });
   let pending = 0;
-  const quiet = '.js-plotly-plot,[data-testid="stDataFrame"],[data-testid="stDataFrameResizable"],#cv-depth,#cv-anloris,[data-baseweb]';
+  const quiet = '.js-plotly-plot,[data-testid="stDataFrame"],[data-testid="stDataFrameResizable"],#cv-depth,#cv-dock,#cv-atw-back,[data-baseweb]';
   const mo = new MutationObserver(muts => {
     if (!muts.some(m => m.target.nodeType === 1 && !m.target.closest(quiet))) return;
     clearTimeout(pending); pending = setTimeout(rescan, 140);
@@ -230,7 +279,7 @@ ENGINE = r"""
     W.removeEventListener('resize', onResize); W.removeEventListener('pointermove', onMove);
     items.forEach(i => { i.el.classList.remove('cv-m', 'cv-stage'); i.el.style.transform = ''; i.el.style.opacity = ''; i.el.style.willChange = ''; i.el.style.filter = ''; });
     items = [];
-    [css, depth, D.getElementById('cv-anloris'), D.getElementById('cv-motion')].forEach(e => e && e.remove());
+    [css, depth, D.getElementById('cv-dock'), D.getElementById('cv-atw-back'), D.getElementById('cv-motion')].forEach(e => e && e.remove());
     delete W.__cvMotion;
   }
   W.__cvMotion = { rescan, tint, destroy, ver: W.__cvMotionWant };
@@ -253,7 +302,7 @@ LOADER = """<!doctype html><html><body><script>
         const key = 'cv-motion-reload:' + want;
         let tried = true; try { tried = !!P.sessionStorage.getItem(key); if (!tried) P.sessionStorage.setItem(key, '1'); } catch (e) {}
         if (!tried) { P.location.reload(); return; }
-        ['cv-motion-css', 'cv-depth', 'cv-anloris', 'cv-motion'].forEach(id => { const e = D.getElementById(id); if (e) e.remove(); });
+        D.querySelectorAll('#cv-motion-css,#cv-depth,#cv-motion,nav[id^="cv-"],#cv-atw-back').forEach(e => e.remove());
         delete P.__cvMotion;
       }
     }
@@ -267,16 +316,27 @@ LOADER = """<!doctype html><html><body><script>
 </script></body></html>"""
 
 
-DEFAULT_EMAIL = "anjalo@anloris.ae"
+EMAIL = "anjalotwilson@gmail.com"
+LINKEDIN = "https://www.linkedin.com/in/anjalo-theophine-wilson/"
+PORTFOLIO = "https://atwstudio.streamlit.app/"
+PORTFOLIO_RETURN = "https://atwstudio.streamlit.app/?work=web"
+WHATSAPP_TEXT = "Hi Anjalo, I explored ClearView"
+
+
+def whatsapp_link() -> str:
+    """With a real number in ATW_WHATSAPP the chat opens straight to it; without one, WhatsApp opens with the message
+    ready and the visitor picks the chat. A number is never guessed."""
+    digits = "".join(ch for ch in os.environ.get("ATW_WHATSAPP", "") if ch.isdigit())
+    text = quote(WHATSAPP_TEXT)
+    if 8 <= len(digits) <= 15:
+        return f"https://wa.me/{digits}?text={text}"
+    return f"https://api.whatsapp.com/send?text={text}"
 
 
 def dock_config() -> dict:
-    """Concierge links. The WhatsApp number and portfolio URL are deployment settings, never guessed:
-    a link whose setting is empty is simply not shown."""
-    digits = "".join(ch for ch in os.environ.get("ANLORIS_WHATSAPP", "") if ch.isdigit())
-    url = os.environ.get("ANLORIS_PORTFOLIO_URL", "").strip()
-    return {"whatsapp": digits, "email": os.environ.get("ANLORIS_EMAIL", DEFAULT_EMAIL).strip(),
-            "portfolio": url if url.startswith("https://") else ""}
+    """Links for the ATW. STUDIO contact dock and the portfolio return pill."""
+    return {"email": f"mailto:{EMAIL}", "linkedin": LINKEDIN, "whatsapp": whatsapp_link(), "portfolio": PORTFOLIO,
+            "back": PORTFOLIO_RETURN}
 
 
 def tint_for(seed: str) -> str:

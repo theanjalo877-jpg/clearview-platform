@@ -1,10 +1,10 @@
-"""Visual overhaul: the 3D Liquidity Bridge, the semantic palette, the ANLORIS concierge dock, no vehicle graphics.
+"""Visual overhaul: the 3D Liquidity Bridge, the semantic palette, the ATW. STUDIO contact dock, no vehicle graphics.
 
 * The bridge is a true waterfall: bank + inflows − commitments equals the forecast's last-day balance, the trough is
   the forecast's lowest day, and the 31–90 day receivables column is shown but never added to the running balance.
 * A balance below zero is crimson with a warning halo; a payment due within a week pulses amber.
 * Without today's bank balance there is no running total, no trough and no invented date.
-* The dock is plain links only; the WhatsApp number and portfolio URL come from settings and are never guessed.
+* The dock is plain links only (Email, LinkedIn, WhatsApp, ATW. portfolio); a WhatsApp number is never guessed.
 """
 from decimal import Decimal
 import re
@@ -117,20 +117,48 @@ def test_no_vehicle_graphics_remain():
     assert not hasattr(webgl, "delivery_run")
 
 
-def test_dock_links_come_from_settings_and_are_never_guessed(monkeypatch):
-    for k in ("ANLORIS_WHATSAPP", "ANLORIS_PORTFOLIO_URL", "ANLORIS_EMAIL"):
-        monkeypatch.delenv(k, raising=False)
+def test_dock_links_are_the_atw_studio_contacts_and_never_guess_a_number(monkeypatch):
+    monkeypatch.delenv("ATW_WHATSAPP", raising=False)
     cfg = motion.dock_config()
-    assert cfg == {"whatsapp": "", "email": "anjalo@anloris.ae", "portfolio": ""}
-    monkeypatch.setenv("ANLORIS_WHATSAPP", "+971 (50) 000-0000")
-    monkeypatch.setenv("ANLORIS_PORTFOLIO_URL", "http://not-https.example")
-    cfg = motion.dock_config()
-    assert cfg["whatsapp"] == "971500000000" and cfg["portfolio"] == ""
-    monkeypatch.setenv("ANLORIS_PORTFOLIO_URL", "https://portfolio.example")
-    assert motion.dock_config()["portfolio"] == "https://portfolio.example"
+    assert cfg == {"email": "mailto:anjalotwilson@gmail.com",
+                   "linkedin": "https://www.linkedin.com/in/anjalo-theophine-wilson/",
+                   "whatsapp": "https://api.whatsapp.com/send?text=Hi%20Anjalo%2C%20I%20explored%20ClearView",
+                   "portfolio": "https://atwstudio.streamlit.app/",
+                   "back": "https://atwstudio.streamlit.app/?work=web"}
+    monkeypatch.setenv("ATW_WHATSAPP", "+971 (50) 123-4567")
+    assert motion.dock_config()["whatsapp"] == "https://wa.me/971501234567?text=Hi%20Anjalo%2C%20I%20explored%20ClearView"
+    monkeypatch.setenv("ATW_WHATSAPP", "12")  # too short to be a number: fall back, never a dead wa.me link
+    assert motion.dock_config()["whatsapp"].startswith("https://api.whatsapp.com/send?text=")
     engine = motion.ENGINE
-    assert "cv-anloris" in engine and "https://wa.me/" in engine and "mailto:" in engine
+    for cls in ('class="mail"', 'class="li"', 'class="wa"', 'class="atw"', 'class="guide"', 'class="pill"'):
+        assert cls in engine
+    # The portfolio's own animated figure: its three frames ship with the app and cycle on the portfolio's 7 s keyframes.
+    for n in ("look", "whatsapp", "point-up"):
+        assert (Path(__file__).resolve().parents[1] / "static" / "atw" / f"contact-{n}.webp").stat().st_size > 1000
+    assert "./app/static/atw/contact-${n}.webp" in engine and "['look', 'whatsapp', 'point-up']" in engine
+    assert "@keyframes cvContactLook{0%,18%,84%,100%{opacity:1;transform:rotate(-1deg)}23%,79%{opacity:0;transform:rotate(2deg)}}" in engine
+    assert "cvContactEmail 7s infinite both" in engine
     assert "fetch(" not in engine and "document.cookie" not in engine and "XMLHttpRequest" not in engine
+
+
+def test_no_unlaunched_brand_or_address_anywhere():
+    """The unlaunched suite name and its address must not appear in anything a visitor can see or a deploy reads."""
+    root = Path(__file__).resolve().parents[1]
+    banned = ("anlo" + "ris",)
+    files = [root / "masthead.html", root / "app.py", root / "README.md"] + sorted((root / "clearview").rglob("*.py"))
+    files += sorted((root / ".streamlit").glob("*.toml"))
+    for f in files:
+        low = f.read_text(encoding="utf-8").lower()
+        for word in banned:
+            assert word not in low, (f, word)
+
+
+def test_portfolio_return_pill_sits_in_the_top_bar_and_leaves_the_frame():
+    engine = motion.ENGINE
+    assert "cv-atw-back" in engine and "back.target = '_top'" in engine
+    assert "W.top.location.assign" in engine and "W.open(back.href, '_blank', 'noopener')" in engine
+    assert "#cv-atw-back{position:fixed;top:12px" in engine
+    assert "\u2190" in engine and "<b>ATW.</b> STUDIO" in engine
 
 
 def test_ambient_tint_is_stable_and_calm():
@@ -203,7 +231,7 @@ def test_sculpture_stage_is_dark_vivid_and_self_contained():
 
 def test_dock_sits_above_streamlits_manage_app_button():
     css = motion.ENGINE
-    assert "bottom:calc(76px + env(safe-area-inset-bottom))" in css and "right:max(20px" in css
+    assert "#cv-dock{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));z-index:9999;" in css
     assert "cv-has-dock" not in css      # no reserved rail any more: the dock floats in the gutter
 
 
