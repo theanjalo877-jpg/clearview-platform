@@ -10,15 +10,14 @@
  .masthead{position:relative;isolation:isolate;overflow:hidden;height:288px;border-radius:24px;
    background:radial-gradient(ellipse at 78% 92%,#D1FAE5,transparent 62%),radial-gradient(ellipse at 96% 8%,#DBEAFE,transparent 55%),linear-gradient(118deg,#FFFFFF,#F1F5F9);
    border:1px solid #E2E8F0;box-shadow:0 18px 40px -30px #0F172A66;color:#0F172A;display:flex;align-items:center;padding:clamp(23px,5vw,75px)}
- [data-scene=operations]{background:radial-gradient(ellipse at 78% 92%,#FEF3C7,transparent 62%),radial-gradient(ellipse at 96% 8%,#DBEAFE,transparent 55%),linear-gradient(118deg,#FFFFFF,#F1F5F9)}
  .brand{z-index:2;position:relative}
  h1{position:relative;width:max-content;margin:0;font-size:clamp(42px,7.1vw,102px);line-height:1;letter-spacing:-.055em;font-weight:780}
  .glyph{display:inline-block}
  .credit{margin:20px 0 0;color:#475569;text-transform:uppercase;font-size:clamp(8px,1.1vw,12px);letter-spacing:.17em;font-weight:650}
  .credit span{display:inline-block;animation:credit .9s cubic-bezier(.2,1,.25,1) both;animation-delay:calc(1.55s + var(--order)*.11s)}
  @keyframes credit{from{opacity:0;filter:blur(5px);transform:translate(12px,7px)}to{opacity:1;filter:blur(0);transform:none}}
- .loupe{position:absolute;pointer-events:none;z-index:2;top:.53em;left:0;width:.91em;height:.91em;border:2px solid #2563EB;border-radius:50%;opacity:0;
-   transform:translate(-50%,-50%);box-shadow:0 0 10px #2563EB40,inset 0 0 9px #93C5FD55;
+ .loupe{position:absolute;pointer-events:none;z-index:2;top:.53em;left:0;width:.91em;height:.91em;border:2px solid #1D4ED8;border-radius:50%;opacity:0;
+   transform:translate(-50%,-50%);box-shadow:0 0 10px #1D4ED840,inset 0 0 9px #93C5FD55;
    background:linear-gradient(150deg,#ffffff88,transparent 44%,#93C5FD30);}
  .loupe::after{content:"";position:absolute;width:.40em;height:.075em;top:85%;left:82%;transform:rotate(45deg);transform-origin:left center;
    background:linear-gradient(#93C5FD,#1D4ED8);border-radius:4px;box-shadow:0 2px 3px #0007}
@@ -26,7 +25,7 @@
  .art canvas,.art svg{width:100%;height:100%;display:block}
  .art canvas{position:absolute;inset:0}
  .art svg{opacity:.72}
- [data-scene=finance] .ops-fallback,[data-scene=operations] .finance-fallback,.art.ready svg{display:none}
+ .art.ready svg{display:none}
  @media(max-width:650px){
    .masthead{align-items:flex-start;padding-top:27px;border-radius:19px}
    .art{width:100%;height:184px;top:auto;right:-7%;bottom:-5px}
@@ -51,16 +50,6 @@
    <ellipse cx="206" cy="143" rx="25" ry="8" fill="#bba363"/>
    <ellipse cx="206" cy="137" rx="25" ry="8" fill="#ead38e"/>
   </svg>
-  <svg class="ops-fallback" viewBox="0 0 460 230">
-   <ellipse cx="244" cy="185" rx="173" ry="30" fill="#E2E8F0"/>
-   <path d="M89 130 245 82l161 43-150 61z" fill="#514864"/>
-   <path d="m207 119 61-23 69 9-60 25z" fill="#79778e"/>
-   <path d="M210 121l130-13v13l-130 15z" fill="#242839"/>
-   <g fill="#c99d73" stroke="#facfa7"><path d="m235 108 24-7v-23l-24 7z"/><path d="m263 109 22-7V84l-22 7z"/><path d="m300 99 24-7V68l-24 7z"/></g>
-   <path d="M121 119h39v20h-39zm34-13h28l14 18v15h-42z" fill="#f3b27c"/>
-   <path d="M164 110h16l10 14h-26z" fill="#353d53"/>
-   <circle cx="139" cy="140" r="8" fill="#1b2535"/><circle cx="181" cy="140" r="8" fill="#1b2535"/>
-  </svg>
  </div>
 </header>
 <script>
@@ -77,14 +66,14 @@
   ], {duration:step*(centers.length+1),delay,fill:'both'});
   glyphs.forEach((letter,index) => letter.animate([
    {transform:'scale(1)',color:'#0F172A',textShadow:'none'},
-   {transform:'scale(1.28)',color:'#059669',textShadow:'0 0 14px #34D39966',offset:.5},
+   {transform:'scale(1.28)',color:'#047857',textShadow:'0 0 14px #34D39966',offset:.5},
    {transform:'scale(1)',color:'#0F172A',textShadow:'0 1px 0 #ffffff'}
   ], {duration:step*2,delay:delay+index*step,easing:'ease-in-out',fill:'forwards'}));
  }
 </script>
 <script type="module">
  const art = document.querySelector('.art');
- const finance = document.querySelector('.masthead').dataset.scene === 'finance';
+ const finance = true;  // one calm finance scene on every page
  try {
   const T = await import('./app/static/three/three.module.min.js');
   const scene = new T.Scene();
@@ -155,43 +144,6 @@
     bar.scale.y = .17+.83*gain;
     bar.position.y = barHeights[index]*bar.scale.y/2;
    });
-  } else {
-   const belt = group(set,-.15,.34,-.52);
-   box(belt,ink,0,0,0,5.38,.35,1.05);
-   for(let i=0;i<20;i++){
-    const roller = part(belt,new T.CylinderGeometry(.105,.105,.88,12),metal,-2.43+i*.255,.20,0);
-    roller.rotation.x = Math.PI/2;
-   }
-   for(const x of [-2.36,2.36])for(const z of [-.37,.37])
-    box(belt,metal,x,-.22,z,.15,.42,.15);
-   function parcel(parent,x,y,z,size){
-    const item = group(parent,x,y,z);
-    box(item,carton,0,size*.43,0,size,size*.86,size*.86);
-    box(item,tape,0,size*.87,0,.13,.018,size*.86);
-    box(item,white,size*.2,size*.51,size*.435,.18,.12,.017);
-    return item;
-   }
-   const parcels = [.56,.65,.54].map(size=>parcel(belt,0,.30,0,size));
-   const truck = group(set,0,.01,1.39);
-   box(truck,ink,0,.28,0,2.24,.22,.82);
-   box(truck,white,-.41,.79,0,1.34,.89,.87);
-   box(truck,teal,.71,.64,0,.71,.73,.83);
-   box(truck,ink,1.076,.78,0,.018,.27,.63);
-   for(const z of [-.43,.43]){
-    box(truck,ink,.78,.80,z,.30,.24,.020);
-    for(const x of [-.72,.70]){
-     const tyre=part(truck,new T.CylinderGeometry(.23,.23,.13,18),rubber,x,.22,z);
-     tyre.rotation.x=Math.PI/2;
-    }
-   }
-   update = progress => {
-    parcels.forEach((item,index)=>{
-     const phase=(progress+index/3+.12)%1;
-     item.position.x=-2.37+phase*4.74;
-     item.scale.setScalar(Math.min(1,phase*12,(1-phase)*12));
-    });
-    truck.position.x=-2.07+4.09*T.MathUtils.smoothstep(progress,0,.82);
-   };
   }
   art.append(renderer.domElement);
   function draw(progress){

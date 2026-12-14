@@ -108,6 +108,8 @@ def one_drop(user: dict, ws: dict, role: str) -> None:
         out = state.act("apply", apply, fingerprint=[user["id"], hashlib.sha256(data).hexdigest()])
         if out:
             st.session_state["applied"] = {"wid": ws["id"], "out": out}
+            st.session_state["cv_data_rev"] = st.session_state.get("cv_data_rev", 0) + 1
+            st.session_state["cv_intro"] = True  # replay the bridge reveal for the new file
     applied = st.session_state.get("applied")
     if isinstance(applied, dict) and applied.get("wid") == ws["id"]:
         out = applied["out"]

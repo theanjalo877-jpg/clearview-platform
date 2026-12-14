@@ -1,6 +1,6 @@
 """Advanced WebGL graphics (Three.js r170): bloom, physical materials, particle money-flows, labels.
 
-Every scene shares one kit: obsidian #F8FAFC stage, emerald-teal #059669 and burnished-copper #D97706,
+Every scene shares one kit: obsidian #F6F7F9 stage, emerald-teal #047857 and burnished-copper #D97706,
 ACES tone mapping, a soft studio environment for reflections, Unreal bloom, damped orbit controls,
 click-to-activate scroll zoom (so the page still scrolls), pause when off-screen, reduced-motion support
 and a plain-text fallback when WebGL or the CDN is unavailable. The numbers drawn are the same ones
@@ -20,38 +20,38 @@ HEAD = """<!doctype html><html><head><meta charset="utf-8">
 <style>
 @font-face{font-family:Inter;src:url(app/static/fonts/inter.woff2) format('woff2');font-weight:100 900}
 @font-face{font-family:Sora;src:url(app/static/fonts/sora.woff2) format('woff2');font-weight:100 800}
-html,body{margin:0;height:100%%;background:#F8FAFC;overflow:hidden;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#0F172A;font-feature-settings:'tnum','cv11'}
+html,body{margin:0;height:100%%;background:#F6F7F9;overflow:hidden;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#0F172A;font-feature-settings:'tnum','cv11'}
 .lbl.big,.lbl.teal,.legend b{font-family:Sora,Inter,sans-serif}
 canvas{display:block}
 #wrap{position:absolute;inset:0}
 .tip{position:absolute;pointer-events:none;background:#FFFFFFF2;border:1px solid #E2E8F0;color:#0F172A;font-size:12px;
  padding:8px 10px;border-radius:10px;display:none;max-width:280px;line-height:1.5;box-shadow:0 12px 30px -10px #0F172A40;z-index:5}
-.tip b{color:#059669}.tip .cu{color:#D97706}.tip .tl{color:#059669}.tip .mu{color:#64748B}
+.tip b{color:#047857}.tip .cu{color:#D97706}.tip .tl{color:#047857}.tip .mu{color:#64748B}
 .lbl{color:#64748B;font-size:10.5px;letter-spacing:.04em;white-space:nowrap;text-shadow:0 1px 4px #fff}
 .lbl.big{color:#B45309;font-size:12px;font-weight:700;background:#FFF7EDee;border:1px solid #F59E0B88;border-radius:8px;padding:3px 8px}
-.lbl.teal{color:#047857;font-size:12px;font-weight:700;background:#ECFDF5ee;border:1px solid #05966988;border-radius:8px;padding:3px 8px}
+.lbl.teal{color:#047857;font-size:12px;font-weight:700;background:#ECFDF5ee;border:1px solid #04785788;border-radius:8px;padding:3px 8px}
 .legend{position:absolute;right:14px;top:12px;font-size:11.5px;color:#64748B;text-align:right;line-height:1.8;z-index:4;pointer-events:none}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 6px -1px 0;vertical-align:baseline}
 .hint{position:absolute;left:14px;bottom:10px;font-size:11.5px;color:#94A3B8;z-index:4;pointer-events:none;transition:opacity .4s}
 .gate{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;padding-bottom:40px;cursor:pointer;z-index:6;
- background:linear-gradient(transparent 62%%,#F8FAFCaa)}
-.gate span{border:1px solid #059669;border-radius:999px;padding:7px 15px;background:#FFFFFFee;font-size:13px;color:#065F46;
- box-shadow:0 0 24px #05966933}
+ background:linear-gradient(transparent 62%%,#F6F7F9aa)}
+.gate span{border:1px solid #047857;border-radius:999px;padding:7px 15px;background:#FFFFFFee;font-size:13px;color:#065F46;
+ box-shadow:0 0 24px #04785733}
 .slab{min-width:150px;font-family:Inter,sans-serif;pointer-events:none}
 .slab.l .in{text-align:right;transform:translateX(-50%%)} .slab.r .in{transform:translateX(50%%)}
 .slab small{display:block;color:#64748B;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase}
-.slab b{display:block;font-family:Sora,Inter,sans-serif;font-size:16px;font-weight:600;color:#047857;letter-spacing:-.02em;text-shadow:0 0 18px #05966933}
+.slab b{display:block;font-family:Sora,Inter,sans-serif;font-size:16px;font-weight:600;color:#047857;letter-spacing:-.02em;text-shadow:0 0 18px #04785733}
 .slab b.alert{color:#B45309;text-shadow:0 0 18px #D9770633} .slab b.muted{color:#475569;text-shadow:none}
 .slab em{display:block;color:#64748B;font-size:11px;font-style:normal;max-width:240px;white-space:normal}
 .tip code{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#047857}
 @font-face{font-family:'JetBrains Mono';src:url(app/static/fonts/jetbrains-mono.woff2) format('woff2');font-weight:100 800}
-.hud{position:absolute;left:16px;top:14px;z-index:4;pointer-events:none;font-family:Inter,sans-serif;background:linear-gradient(160deg,#FFFFFFF0,#FFFFFFdd);border:1px solid #E2E8F0;border-radius:14px;padding:12px 14px;min-width:230px;box-shadow:0 18px 40px -20px #05966988;backdrop-filter:blur(6px)}
-.hud .k{color:#059669;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
+.hud{position:absolute;left:16px;top:14px;z-index:4;pointer-events:none;font-family:Inter,sans-serif;background:linear-gradient(160deg,#FFFFFFF0,#FFFFFFdd);border:1px solid #E2E8F0;border-radius:14px;padding:12px 14px;min-width:230px;box-shadow:0 18px 40px -20px #04785788;backdrop-filter:blur(6px)}
+.hud .k{color:#047857;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
 .hud .row{display:flex;justify-content:space-between;gap:16px;margin-top:6px;color:#64748B;font-size:12px}
 .hud .row b{font-family:Sora,Inter,sans-serif;color:#0F172A;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
 .hud .row b.cu{color:#B45309} .hud .last{margin-top:8px;color:#94A3B8;font-size:11px}
 .runtrack{position:absolute;left:16px;right:16px;bottom:12px;height:3px;background:#E2E8F0;border-radius:3px;z-index:4;pointer-events:none}
-.runtrack i{display:block;height:100%%;width:0;background:linear-gradient(90deg,#059669,#059669);border-radius:3px;box-shadow:0 0 12px #059669}
+.runtrack i{display:block;height:100%%;width:0;background:linear-gradient(90deg,#047857,#047857);border-radius:3px;box-shadow:0 0 12px #047857}
 @media (max-width:620px){.legend{display:none}.hud{min-width:0;left:10px;top:10px;padding:9px 11px}.hud .row{gap:10px;font-size:11px}.hud .row b{font-size:12.5px}.hint{display:none}}
 .fallback{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#64748B;font-size:13px;text-align:center;padding:20px}
 </style></head><body><div id="wrap"></div><div class="tip" id="tip"></div>
@@ -71,7 +71,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-const TEAL = new THREE.Color('#059669'), COPPER = new THREE.Color('#D97706'), OBS = new THREE.Color('#F8FAFC');
+const TEAL = new THREE.Color('#047857'), COPPER = new THREE.Color('#D97706'), OBS = new THREE.Color('#F6F7F9');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wrap = document.getElementById('wrap'), tip = document.getElementById('tip');
 
@@ -92,7 +92,7 @@ function stage({fov=38, bloom=.62, fog=[30,80], controls=true, gate=true}={}) {
   scene.add(new THREE.HemisphereLight(0x34D399, 0xFDE7C2, .35));
   const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(10, 18, 12); scene.add(key);
   const rim = new THREE.DirectionalLight(0xD97706, .9); rim.position.set(-14, 8, -10); scene.add(rim);
-  const fill = new THREE.DirectionalLight(0x059669, .6); fill.position.set(14, 4, 8); scene.add(fill);
+  const fill = new THREE.DirectionalLight(0x047857, .6); fill.position.set(14, 4, 8); scene.add(fill);
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), bloom * .18, .5, .82);
@@ -582,130 +582,7 @@ S.loop(t => {
 """
 
 
-DELIVERY = r"""
-const D = __DATA__;
-const S = stage({fov:30, bloom:.42, fog:[40,120], controls:false, gate:false});
-const {scene, camera, label} = S;
-// The masthead's delivery set, rebuilt in the same flat-shaded style, then followed down the road.
-const M = (c, r=.62, m=.06) => new THREE.MeshStandardMaterial({color:c, roughness:r, metalness:m});
-const ink = M(0xDBEAFE), white = M(0x475569, .7), cab = M(0x2f9a83), metal = M(0x475569,.34,.45), rubber = M(0xE2E8F0);
-const carton = M(0xbb8251), tape = M(0xe5bf86), slate = M(0x514864), slateDk = M(0xE2E8F0);
-function box(parent, mat, x, y, z, w, h, d) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; }
-function grp(parent, x, y, z) { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; }
-function parcel(parent, x, y, z, s) { const g = grp(parent, x, y, z);
-  box(g, carton, 0, s*.43, 0, s, s*.86, s*.86); box(g, tape, 0, s*.87, 0, .13, .018, s*.86); box(g, white, s*.2, s*.51, s*.435, .18, .12, .017); return g; }
 
-const set = grp(scene, 0, 0, 0);
-box(set, slate, 0, -.22, 0, 7.5, .40, 4.75); box(set, slateDk, 0, -.44, 0, 7.36, .10, 4.62);
-const belt = grp(set, -.15, .34, -.52); box(belt, ink, 0, 0, 0, 5.38, .35, 1.05);
-for (let i = 0; i < 20; i++) { const r = new THREE.Mesh(new THREE.CylinderGeometry(.105, .105, .88, 12), metal); r.rotation.x = Math.PI/2; r.position.set(-2.43 + i*.255, .2, 0); belt.add(r); }
-const beltParcels = [.56, .65, .54].map(sz => parcel(belt, 0, .3, 0, sz));
-
-const truck = grp(scene, -2.07, .01, 1.39);
-box(truck, ink, 0, .28, 0, 2.24, .22, .82);
-const body = box(truck, white, -.41, .79, 0, 1.34, .89, .87);
-box(truck, cab, .71, .64, 0, .71, .73, .83);
-box(truck, ink, 1.076, .78, 0, .018, .27, .63);
-const wheels = [];
-for (const z of [-.43, .43]) { box(truck, ink, .78, .8, z, .3, .24, .02);
-  for (const x of [-.72, .7]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(.23, .23, .13, 18), rubber); t.rotation.x = Math.PI/2; t.position.set(x, .22, z); truck.add(t); wheels.push(t); } }
-const lamp = new THREE.Mesh(new THREE.BoxGeometry(.03, .1, .6), new THREE.MeshBasicMaterial({color:0xfff2c4})); lamp.position.set(1.09, .42, 0); truck.add(lamp);
-const beam = new THREE.SpotLight(0xfff2c4, 30, 14, .5, .6, 1.4); beam.position.set(1.1, .5, 0); truck.add(beam); beam.target.position.set(6, 0, 0); truck.add(beam.target);
-const tail = new THREE.Mesh(new THREE.BoxGeometry(.02, .08, .7), new THREE.MeshBasicMaterial({color:0xff5a36})); tail.position.set(-1.09, .32, 0); truck.add(tail);
-
-// Road out of the set, one gate per job in date order.
-const J = D.jobs, gap = 5.2, x1 = 6.5, roadEnd = x1 + Math.max(1, J.length)*gap + 8;
-const road = new THREE.Mesh(new THREE.PlaneGeometry(roadEnd - 3.4, 3.2), new THREE.MeshStandardMaterial({color:0xEEF2F6, roughness:.85, metalness:.2}));
-road.rotation.x = -Math.PI/2; road.position.set((roadEnd + 3.4)/2, -.015, 1.39); scene.add(road);
-for (const z of [-.2, 2.98]) { const e = new THREE.Mesh(new THREE.BoxGeometry(roadEnd - 3.4, .02, .04), new THREE.MeshBasicMaterial({color:TEAL.clone().multiplyScalar(1.3)}));
-  e.position.set((roadEnd + 3.4)/2, 0, z); scene.add(e); }
-const dashGeo = new THREE.BoxGeometry(.9, .012, .07), dashMat = new THREE.MeshBasicMaterial({color:0x94A3B8});
-for (let x = 4.2; x < roadEnd; x += 2) { const d = new THREE.Mesh(dashGeo, dashMat); d.position.set(x, 0, 1.39); scene.add(d); }
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({color:0xF1F5F9, roughness:1}));
-ground.rotation.x = -Math.PI/2; ground.position.y = -.5; scene.add(ground);
-const grid = new THREE.GridHelper(600, 300, 0x059669, 0x059669); grid.material.transparent = true; grid.material.opacity = .05; grid.position.y = -.49; scene.add(grid);
-
-const gates = [], hits = [];
-J.forEach((j, i) => {
-  const x = x1 + i*gap, below = j.margin < D.floor, c = below ? COPPER : TEAL;
-  const h = 1.5 + Math.max(0, Math.min(60, j.margin)) / 60 * 2.6;
-  const mat = new THREE.MeshPhysicalMaterial({color:c.clone().multiplyScalar(.45), emissive:c, emissiveIntensity:.25, metalness:.5, roughness:.2, clearcoat:1});
-  const g = grp(scene, x, 0, 1.39);
-  const L = box(g, mat, 0, h/2, -1.75, .18, h, .18), R = box(g, mat, 0, h/2, 1.75, .18, h, .18);
-  const top = box(g, mat, 0, h, 0, .22, .16, 3.68);
-  [L, R, top].forEach(m => { m.userData = {tip:true, j, below}; hits.push(m); });
-  const drop = parcel(scene, x + .6, 0, 3.6, .5); drop.scale.setScalar(.001);
-  const tag = label(`${j.ref} · ${j.margin.toFixed(1)}%`, below ? 'big' : 'teal', new THREE.Vector3(x, h + .55, 1.39));
-  gates.push({x, mat, drop, j, passed:false, flash:0, tag});
-});
-const coinTex = dotTexture(), coins = [];
-
-const hud = document.getElementById('hud');
-const fmtA = v => D.currency + ' ' + fmt(v);
-let last = -1;
-function updateHud(k) {
-  if (k === last || !hud) return; last = k;
-  let rev = 0, cost = 0; for (let i = 0; i < k; i++) { rev += J[i].revenue; cost += J[i].cost; }
-  const m = rev ? (rev - cost) / rev * 100 : null;
-  hud.querySelector('[data-k=jobs]').textContent = `${k} of ${J.length}`;
-  hud.querySelector('[data-k=rev]').textContent = fmtA(rev);
-  hud.querySelector('[data-k=margin]').textContent = m === null ? '—' : m.toFixed(1) + '%';
-  hud.querySelector('[data-k=margin]').className = m !== null && m < D.floor ? 'cu' : '';
-  hud.querySelector('[data-k=last]').textContent = k ? `${J[k-1].ref} · ${J[k-1].date}` : 'loading at the depot';
-}
-
-S.picker(hits, u => `<b>${esc(u.j.ref)}</b>${u.j.category ? ' · ' + esc(u.j.category) : ''}<br>${esc(u.j.date)}<br>` +
-  `Revenue ${fmt(u.j.revenue)} · Cost ${fmt(u.j.cost)}<br><b>${u.j.margin.toFixed(1)}% margin</b>` +
-  (u.below ? `<br><span class="cu">Below your ${D.floor}% floor</span>` : '') + `<br><span class="mu">${esc(u.j.source)} row ${u.j.row}</span>`);
-
-const pin = pinProgress();
-const lerp = (a, b, t) => a + (b - a)*t, sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a)/(b - a))); return t*t*(3 - 2*t); };
-const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
-let p = 0, prevX = truck.position.x, mx = 0, prevT = 0;
-addEventListener('pointermove', e => { mx = e.clientX / innerWidth - .5; });
-const bar = document.getElementById('runbar');
-S.loop(t => {
-  const dt = Math.min(.1, t - prevT); prevT = t; const k8 = 1 - Math.exp(-dt*8), k6 = 1 - Math.exp(-dt*6);
-  const target = pin.p === null ? (reduced ? 1 : (t / 26) % 1) : pin.p;
-  p += (target - p) * (reduced ? 1 : k8);
-  // 1 · load: parcels ride the belt into the truck
-  const load = sm(0, .16, p);
-  beltParcels.forEach((it, i) => { const ph = Math.min(1, load*1.2 - i*.08 + .1);
-    it.position.x = -2.37 + Math.max(0, ph)*4.2; it.scale.setScalar(Math.max(.001, Math.min(1, (1 - ph)*8))); });
-  // 2 · roll off the set and 3 · drive the road
-  const roll = sm(.14, .3, p), drive = sm(.28, 1, p);
-  const roadX = lerp(4.2, x1 + (J.length - 1)*gap + 3.2, drive);
-  truck.position.x = drive > 0 ? roadX : lerp(-2.07, 4.2, roll);
-  const dx = truck.position.x - prevX; prevX = truck.position.x;
-  wheels.forEach(w => w.rotation.y -= dx / .23);
-  truck.position.y = .01 + (Math.abs(dx) > .002 && !reduced ? Math.sin(t*28)*.008 : 0);
-  // gates: passing one delivers the job — parcel drops, revenue sparks up, the counter moves
-  let k = 0;
-  gates.forEach(g => {
-    const passed = truck.position.x > g.x + .2;
-    if (passed) k++;
-    if (passed && !g.passed) { g.flash = 1;
-      for (let c = 0; c < 6; c++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:coinTex, color:g.j.margin < D.floor ? 0xF59E0B : 0x10B981, blending:THREE.NormalBlending, depthWrite:false}));
-        sp.position.set(g.x + (Math.random()-.5)*.8, 1, 1.39 + (Math.random()-.5)*2); sp.scale.setScalar(.25); sp.userData.v = .02 + Math.random()*.03; scene.add(sp); coins.push(sp); } }
-    g.passed = passed;
-    const ahead = g.x - truck.position.x; g.tag.visible = ahead > -4 && ahead < 15;
-    g.flash *= .93;
-    g.mat.emissiveIntensity = .25 + g.flash*2.2;
-    const s = passed ? Math.min(1, g.drop.scale.x + .08) : Math.max(.001, g.drop.scale.x - .08); g.drop.scale.setScalar(s);
-  });
-  for (let i = coins.length - 1; i >= 0; i--) { const c = coins[i]; c.position.y += c.userData.v; c.material.opacity -= .012;
-    if (c.material.opacity <= 0) { scene.remove(c); coins.splice(i, 1); } }
-  updateHud(k);
-  if (bar) bar.style.width = (p*100).toFixed(1) + '%';
-  // camera: masthead isometric view → zoom down into a chase cam that travels with the truck
-  const iso = 1 - sm(.12, .42, p), tx = truck.position.x;
-  wantPos.set(lerp(tx - 6.5 + mx*1.5, 11, iso), lerp(2.6, 12, iso), lerp(1.39 + 6.2, 15, iso));
-  wantLook.set(lerp(tx + 3.5, 0, iso), lerp(.9, .1, iso), lerp(1.39, .4, iso));
-  camPos.lerp(wantPos, t < .1 ? 1 : k6); camLook.lerp(wantLook, t < .1 ? 1 : k6);
-  camera.position.copy(camPos); camera.lookAt(camLook);
-  camera.fov = lerp(44, 26, iso); camera.updateProjectionMatrix();
-});
-"""
 
 
 def _html(body: str, data: dict, overlay: str = "") -> str:
@@ -713,9 +590,9 @@ def _html(body: str, data: dict, overlay: str = "") -> str:
     return HEAD + overlay + '<script type="module">' + KIT + body.replace("__DATA__", payload) + "</script></body></html>"
 
 
-LEGEND = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>balance at or above buffer</span><br>'
+LEGEND = ('<div class="legend"><span><i style="background:#047857;box-shadow:0 0 8px #047857"></i>balance at or above buffer</span><br>'
           '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>below your buffer</span><br>'
-          '<span><i style="background:#059669"></i>money in &nbsp;<i style="background:#D97706"></i>money out</span>__EXTRA__</div>'
+          '<span><i style="background:#047857"></i>money in &nbsp;<i style="background:#D97706"></i>money out</span>__EXTRA__</div>'
           '<div class="hint">Hover a column for the day and its source rows</div>')
 
 
@@ -740,7 +617,7 @@ def margin_crown(rows: list[dict], floor: float, overall, height: int = 500):
              "revenue": float(r["revenue"]), "cost": float(r["cost"]), "source": r["source"], "row": r["row"]} for r in rows]
     data = {"jobs": jobs, "floor": float(floor), "overall": None if overall is None else float(overall),
             "maxRevenue": max([j["revenue"] for j in jobs] or [1])}
-    legend = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>job at or above floor</span><br>'
+    legend = ('<div class="legend"><span><i style="background:#047857;box-shadow:0 0 8px #047857"></i>job at or above floor</span><br>'
               '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>below your margin floor</span><br>'
               '<span>height = computed margin · width = revenue</span></div>'
               '<div class="hint">Hover a shard for the job and its source row</div>')
@@ -767,7 +644,7 @@ def data_lattice(groups: list[dict], height: int = 460):
         out.append({"name": g["name"], "source": g["source"], "rows": shown, "more": len(rows) - len(shown),
                     "ok": sum(1 for r in rows if r["ok"]), "problems": sum(1 for r in rows if r.get("kind") == "problem"),
                     "rules": sum(1 for r in rows if not r["ok"] and r.get("kind") != "problem")})
-    legend = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>row used on the desk</span><br>'
+    legend = ('<div class="legend"><span><i style="background:#047857;box-shadow:0 0 8px #047857"></i>row used on the desk</span><br>'
               '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>left out: unreadable (unknown, not zero)</span><br>'
               '<span><i style="background:#94A3B8"></i>left out by rule (closed, cancelled, nothing due)</span></div>'
               '<div class="hint">Hover a cube for its sheet row and why</div>')
@@ -776,7 +653,7 @@ def data_lattice(groups: list[dict], height: int = 460):
 
 def report_stack(title: str, slabs: list[dict], height: int = 480):
     """Exploded view of the management pack: one glass slab per section, each carrying its real figure."""
-    legend = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>on track</span><br>'
+    legend = ('<div class="legend"><span><i style="background:#047857;box-shadow:0 0 8px #047857"></i>on track</span><br>'
               '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>needs attention</span></div>'
               '<div class="hint">Scroll to open the pack · hover a layer to lift it</div>')
     components.html(_html(REPORT, {"title": title, "slabs": slabs}, legend), height=height)
@@ -797,28 +674,9 @@ def audit_helix(log: list[dict], ok: bool, verdict: str, break_id: int | None = 
     brk = -1
     if not ok and break_id is not None:
         brk = next((i for i, e in enumerate(entries) if e["id"] >= break_id), -1)
-    legend = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>data: upload, verify, test</span><br>'
+    legend = ('<div class="legend"><span><i style="background:#047857;box-shadow:0 0 8px #047857"></i>data: upload, verify, test</span><br>'
               '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>control: revert, freeze, sign-off, settings</span><br>'
               '<span>each block hashes the one before it</span></div>'
               '<div class="hint">Hover a block for who did what, when</div>')
     components.html(_html(CHAIN, {"entries": entries, "verdict": verdict, "breakAt": brk}, legend), height=height)
 
-
-def delivery_run(rows: list[dict], floor: float, currency: str = "AED", height: int = 560):
-    """Scroll-driven: the masthead truck loads at the depot, the camera zooms down into a chase view and the truck
-    drives this period's jobs in date order — one gate per job, gate height = computed margin. The page pins the
-    stage while you scroll through it (see motion.py)."""
-    jobs = sorted(({"ref": r.get("reference") or f"row {r['row']}", "category": r.get("category"),
-                    "date": r["date"].strftime("%d %b") if hasattr(r["date"], "strftime") else str(r["date"]),
-                    "sort": str(r["date"]), "margin": float(r["margin_pct"]), "revenue": float(r["revenue"]),
-                    "cost": float(r["cost"]), "source": r["source"], "row": r["row"]} for r in rows), key=lambda j: j["sort"])
-    overlay = ('<div id="cv-scrolly"></div><div class="hud" id="hud"><div class="k">Delivery run · this period</div>'
-               '<div class="row"><span>Jobs delivered</span><b data-k="jobs">0</b></div>'
-               f'<div class="row"><span>Revenue so far</span><b data-k="rev">{currency} 0</b></div>'
-               '<div class="row"><span>Margin so far</span><b data-k="margin">—</b></div>'
-               '<div class="last" data-k="last"></div></div>'
-               '<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>job at or above floor</span><br>'
-               f'<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>below your {floor:g}% floor</span><br>'
-               '<span>gate height = computed margin</span></div>'
-               '<div class="runtrack"><i id="runbar"></i></div>')
-    components.html(_html(DELIVERY, {"jobs": jobs, "floor": float(floor), "currency": currency}, overlay), height=height)

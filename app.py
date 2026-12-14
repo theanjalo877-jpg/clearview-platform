@@ -14,7 +14,7 @@ from clearview.ui import state, theme  # noqa: E402
 theme.inject()
 from clearview.ui import motion  # noqa: E402
 
-motion.install()
+motion.install(f"{st.session_state.get('wid', '')}:{st.session_state.get('cv_data_rev', 0)}" if st.session_state.get("wid") else "")
 MASTHEAD = Path(__file__).with_name("masthead.html").read_text(encoding="utf-8")
 PERSONAS = {"owner": "Mariam · Owner / CFO", "accountant": "Rahul · Accountant / Maker", "operations": "Yousef · Operations Lead"}
 
@@ -132,7 +132,7 @@ def main():
         return
     user, ws, role = state.current()
     page = state.page()
-    masthead("operations" if page == "Operations" else "finance")
+    masthead("finance")
     session_bar(user, ws, role)
     if st.session_state.pop("flash", None) == "sandbox":
         st.toast("Sandbox ready — fictional data, private to you.")

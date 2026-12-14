@@ -1,14 +1,14 @@
 [theme]
 base = "light"
-primaryColor = "#2563EB"
-backgroundColor = "#F8FAFC"
+primaryColor = "#1D4ED8"
+backgroundColor = "#F6F7F9"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#0F172A"
 font = "Inter, 'IBM Plex Sans Arabic', sans-serif"
 headingFont = "Sora, Inter, sans-serif"
 codeFont = "'JetBrains Mono', monospace"
 baseRadius = "0.75rem"
-borderColor = "#E2E8F0"
+borderColor = "#EEF0F3"
 
 [[theme.fontFaces]]
 family = "Inter"

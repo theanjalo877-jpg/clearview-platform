@@ -12,7 +12,7 @@ from .theme import kpi_value, table
 from .visuals import CONFIG, margin_by_category, margin_sculpture
 import re
 
-from .webgl import audit_helix, delivery_run, margin_crown, report_stack
+from .webgl import audit_helix, margin_crown, report_stack
 
 
 def operations(user, ws, role):
@@ -39,9 +39,6 @@ def operations(user, ws, role):
         rows.append({"source": jobs.source(), "row": r.row, "reference": v.get("reference"), "category": v.get("category"),
                      "date": v["date"], "revenue": v["revenue"], "cost": v["cost"], "margin_pct": v["margin_pct_computed"],
                      "sheet_margin_pct": v.get("margin_pct")})
-    delivery_run(rows, float(s["margin_floor_pct"]), s["base_currency"])
-    st.caption("Scroll to drive the period: the truck loads at the depot, then passes one gate per job in date order. "
-               "Gate height is the computed margin; copper gates are below your floor. Hover a gate for its source row.")
     t0, t1, t2 = st.tabs(["Margin crown (3D)", "Revenue × cost × margin", "By service line"])
     with t0:
         margin_crown(rows, float(s["margin_floor_pct"]), None if m.value is None else float(m.value))

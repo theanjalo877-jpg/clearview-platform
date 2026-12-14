@@ -7,7 +7,7 @@ from . import state
 from .webgl import hero
 
 COPY = ('<div style="position:absolute;left:6%;top:9%;max-width:600px;z-index:3;pointer-events:none;text-shadow:0 2px 18px #FFFFFF">'
-        '<div style="color:#059669;letter-spacing:.18em;text-transform:uppercase;font-weight:700;font-size:12px">Executive overview</div>'
+        '<div style="color:#047857;letter-spacing:.18em;text-transform:uppercase;font-weight:700;font-size:12px">Executive overview</div>'
         '<div style="font-size:clamp(24px,3.4vw,42px);line-height:1.05;font-weight:800;letter-spacing:-.03em;margin:10px 0 12px;color:#0F172A">'
         'Scattered spreadsheets → one auditable weekly cash &amp; margin decision desk.</div>'
         '<div style="color:#475569;font-size:15px;line-height:1.6">For UAE SMEs: garages, passenger transport and trading.</div></div>'

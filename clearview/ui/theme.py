@@ -8,10 +8,14 @@ from decimal import Decimal
 import pandas as pd
 import streamlit as st
 
-# Boardroom light: alabaster and white surfaces, obsidian-navy text. Meaning is carried by colour, always the same:
-# emerald = confirmed inflows and profit · cobalt = delayed insurance / credit receivables · amber = payroll and bills.
-NAVY, WHITE, ALABASTER = "#0F172A", "#FFFFFF", "#F8FAFC"
-EMERALD, COBALT, AMBER = "#059669", "#2563EB", "#D97706"
+# Warm alabaster & glass: a #F6F7F9 canvas with borderless white planes, obsidian-navy text. Meaning is carried by
+# colour, always the same: cobalt = bank cash today · emerald = confirmed inflows and operating profit ·
+# violet = delayed insurance / credit receivables (31-90 days) · amber = bills, loans and payroll ·
+# crimson = a cash dip below zero.
+NAVY, WHITE, ALABASTER = "#0F172A", "#FFFFFF", "#F6F7F9"
+EMERALD, COBALT, AMBER = "#047857", "#1D4ED8", "#D97706"
+VIOLET, CRIMSON = "#6D28D9", "#DC2626"
+SEMANTIC = {"bank": COBALT, "inflow": EMERALD, "receivable": VIOLET, "commitment": AMBER, "deficit": CRIMSON}
 OBSIDIAN, TEAL, COPPER = ALABASTER, EMERALD, AMBER          # older names, kept for existing callers
 INK, MUTED, PANEL, LINE = NAVY, "#64748B", WHITE, "#E2E8F0"
 SEVERITY = {"alert": ("Needs attention", AMBER), "watch": ("Watch", "#B45309"), "ok": ("On track", EMERALD),
@@ -20,9 +24,10 @@ SEVERITY = {"alert": ("Needs attention", AMBER), "watch": ("Watch", "#B45309"), 
 CSS = f"""
 <style>
 :root{{--navy:{NAVY};--em:{EMERALD};--co:{COBALT};--am:{AMBER};--ink:{INK};--muted:{MUTED};--panel:{PANEL};--line:{LINE};
-  --alab:{ALABASTER};--teal:{EMERALD};--cu:{AMBER}}}
-.stApp{{background:radial-gradient(1100px 520px at 88% -12%,#E0ECFF 0%,transparent 62%),
-  radial-gradient(900px 480px at -10% 8%,#E6F6EF 0%,transparent 60%),var(--alab);color:var(--ink)}}
+  --alab:{ALABASTER};--teal:{EMERALD};--cu:{AMBER};--vi:{VIOLET};--cr:{CRIMSON};
+  --plane:0 1px 2px rgba(15,23,42,.04),0 8px 28px -12px rgba(15,23,42,.14);
+  --plane-hi:0 1px 2px rgba(15,23,42,.05),0 22px 48px -20px rgba(15,23,42,.24)}}
+.stApp{{background:var(--alab);color:var(--ink)}}
 .block-container{{padding-top:1.2rem;max-width:1240px}}
 h1,h2,h3,h4,h5,.cv-hero h2{{font-family:Sora,Inter,sans-serif!important;letter-spacing:-.025em;font-weight:650;color:var(--navy)}}
 html,body,.stApp,.stMarkdown,button,input,textarea,select{{font-feature-settings:"cv11","ss01","ss03";-webkit-font-smoothing:antialiased}}
@@ -49,7 +54,7 @@ code,.cv-hash{{font-family:'JetBrains Mono',monospace!important;font-size:.86em}
 .cv-kpi .row{{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:64px}}
 .cv-kpi svg{{flex:none;overflow:visible}}
 div[data-testid="stVerticalBlockBorderWrapper"]{{transition:box-shadow .3s ease,border-color .3s ease;background:var(--panel)}}
-div[data-testid="stVerticalBlockBorderWrapper"]:hover{{box-shadow:0 0 0 1px #2563EB22,0 18px 40px -22px #0F172A40}}
+div[data-testid="stVerticalBlockBorderWrapper"]:hover{{box-shadow:0 0 0 1px #1D4ED822,0 18px 40px -22px #0F172A40}}
 .cv-kpi .h{{color:#334155;font-size:13.5px;line-height:1.5;min-height:3.2em}}
 .cv-kpi .p{{color:var(--muted);font-size:11.5px;margin-top:6px}}
 .cv-action{{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:12px;margin:6px 0;background:#FFFBF2;
@@ -78,7 +83,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover{{box-shadow:0 0 0 1px #256
 .cv-progress .s small{{display:block;font-size:12px;color:var(--muted)}}
 .cv-progress .s.done .dot{{background:var(--em);border-color:var(--em);color:#fff}}
 .cv-progress .s.now{{background:linear-gradient(180deg,#EFF6FF,#fff)}}
-.cv-progress .s.now .dot{{border-color:var(--co);color:var(--co);box-shadow:0 0 0 4px #2563EB1F}}
+.cv-progress .s.now .dot{{border-color:var(--co);color:var(--co);box-shadow:0 0 0 4px #1D4ED81F}}
 .cv-progress .s.now::after{{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--co)}}
 .cv-progress .s.done::after{{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--em)}}
 /* Executive verdict card */
@@ -94,7 +99,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover{{box-shadow:0 0 0 1px #256
 .cv-verdict .cell .l{{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase}}
 .cv-verdict .cell .n{{font-family:Sora,Inter,sans-serif;font-size:26px;font-weight:700;letter-spacing:-.03em;margin-top:2px}}
 .cv-verdict .cell .d{{font-size:13.5px;color:#334155;margin-top:4px;line-height:1.5}}
-.cv-verdict .em{{color:var(--em)}} .cv-verdict .co{{color:var(--co)}} .cv-verdict .am{{color:var(--am)}}
+.cv-verdict .em{{color:var(--em)}} .cv-verdict .co{{color:var(--co)}} .cv-verdict .am{{color:var(--am)}} .cv-verdict .vi{{color:var(--vi)}} .cv-verdict .cr{{color:var(--cr)}}
 .cv-verdict .line{{margin-top:12px;font-size:14px;color:var(--navy);background:#F1F5F9;border-radius:10px;padding:9px 12px}}
 .cv-trust{{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0 0}}
 .cv-trust .g{{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#fff}}
@@ -116,6 +121,25 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover{{box-shadow:0 0 0 1px #256
 div[data-testid="stExpander"] details{{border-color:var(--line)!important;background:#fff;border-radius:14px}}
 [data-testid="stFileUploaderDropzone"]{{background:#fff;border:2px dashed #93C5FD;border-radius:18px;padding:26px 18px}}
 [data-testid="stFileUploaderDropzone"]:hover{{border-color:var(--co);background:#F8FBFF}}
+/* Borderless floating planes: no visible borders, soft ambient elevation. */
+div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]),
+div[data-testid="stVerticalBlockBorderWrapper"][data-test-border="true"]{{border:0!important;box-shadow:var(--plane);border-radius:18px}}
+div[data-testid="stVerticalBlockBorderWrapper"]{{border-color:transparent!important}}
+div[data-testid="stVerticalBlockBorderWrapper"]:hover{{box-shadow:var(--plane-hi)}}
+div[data-testid="stExpander"] details{{border:0!important;box-shadow:var(--plane);border-radius:18px!important}}
+div[data-testid="stForm"]{{border:0!important;background:#fff;box-shadow:var(--plane);border-radius:18px}}
+.cv-bar,.cv-badge,.cv-steps div,.cv-progress,.cv-verdict,.cv-trust .g,.cv-section{{border:0!important;box-shadow:var(--plane)}}
+.cv-verdict .cell{{border:0!important;background:var(--alab)}}
+.cv-trust .g.a{{box-shadow:var(--plane),inset 0 0 0 1.5px rgba(109,40,217,.28);background:#FBFAFF}}
+.cv-progress .s + .s{{border-left:0!important;border-top:0!important}}
+.cv-banner{{border:0!important;box-shadow:var(--plane)}}
+.cv-action{{border:0!important;box-shadow:var(--plane),inset 3px 0 0 var(--am)}}
+[data-testid="stFileUploaderDropzone"]{{border:0!important;box-shadow:var(--plane),inset 0 0 0 2px rgba(29,78,216,.18)}}
+[data-testid="stFileUploaderDropzone"]:hover{{box-shadow:var(--plane-hi),inset 0 0 0 2px rgba(29,78,216,.45)}}
+[data-testid="stMetric"]{{background:#fff;border-radius:16px;padding:12px 14px;box-shadow:var(--plane)}}
+[data-testid="stMetricValue"]{{font-variant-numeric:tabular-nums}}
+.cv-legend{{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;color:#334155;margin:4px 0 10px}}
+.cv-legend i{{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}}
 </style>
 """
 

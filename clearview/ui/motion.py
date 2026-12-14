@@ -4,6 +4,11 @@ survives reruns; honours prefers-reduced-motion and settles every section to `tr
 fullscreen tables, dropdowns and tooltips behave exactly as without it."""
 from __future__ import annotations
 
+import colorsys
+import hashlib
+import json
+import os
+
 import streamlit.components.v1 as components
 
 ENGINE = r"""
@@ -14,18 +19,14 @@ ENGINE = r"""
   const css = D.createElement('style');
   css.id = 'cv-motion-css';
   css.textContent = `
-  body{background:#F8FAFC}
+  body{background:#F6F7F9}
   .stApp{background:transparent!important}
-  #cv-depth{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:#F8FAFC}
+  #cv-depth{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:#F6F7F9}
   #cv-depth i{position:absolute;display:block;will-change:transform}
   #cv-depth .glow{inset:-20%;background:
-     radial-gradient(900px 520px at 82% 8%,rgba(37,99,235,.10),transparent 60%),
+     radial-gradient(900px 520px at 82% 8%,rgba(var(--cv-tint),.10),transparent 60%),
      radial-gradient(700px 480px at 8% 92%,rgba(5,150,105,.08),transparent 62%),
      radial-gradient(600px 400px at 50% 55%,rgba(15,23,42,.02),transparent 70%)}
-  #cv-depth .grid{left:-50%;right:-50%;bottom:-38%;height:90%;transform-origin:50% 100%;
-     background-image:linear-gradient(rgba(15,23,42,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(15,23,42,.05) 1px,transparent 1px);
-     background-size:64px 64px;-webkit-mask-image:radial-gradient(ellipse 60% 70% at 50% 100%,#000 10%,transparent 72%);
-     mask-image:radial-gradient(ellipse 60% 70% at 50% 100%,#000 10%,transparent 72%);opacity:.55}
   #cv-depth .dust{inset:-30% 0;opacity:.55;background-image:
      radial-gradient(1.2px 1.2px at 12% 18%,#93C5FD 50%,transparent 51%),radial-gradient(1px 1px at 68% 34%,#FCD34D 50%,transparent 51%),
      radial-gradient(1.4px 1.4px at 38% 72%,#6EE7B7 50%,transparent 51%),radial-gradient(1px 1px at 86% 82%,#93C5FD 50%,transparent 51%),
@@ -35,44 +36,61 @@ ENGINE = r"""
   .cv-m{transform-origin:50% 0%;backface-visibility:hidden}
   .cv-m.cv-stage{border-radius:18px;overflow:hidden;transform-origin:50% 50%}
   .stElementContainer:has(> iframe[height="0"]){display:none!important}
-  .stMainBlockContainer{padding-bottom:84px!important}
-  #cv-road{position:fixed;left:0;right:0;bottom:0;height:40px;z-index:60;pointer-events:none;
-     background:linear-gradient(180deg,transparent,rgba(248,250,252,.92) 45%);opacity:0;transition:opacity .4s}
-  #cv-road.on{opacity:1}
-  #cv-road .lane{position:absolute;left:0;right:0;bottom:7px;height:2px;
-     background:repeating-linear-gradient(90deg,rgba(100,116,139,.35) 0 18px,transparent 18px 34px)}
-  #cv-road .trail{position:absolute;left:0;bottom:7px;height:2px;width:0;background:linear-gradient(90deg,transparent,#059669);
-     box-shadow:0 0 10px #059669}
-  #cv-road .marks i{position:absolute;bottom:3px;width:8px;height:8px;margin-left:-4px;border-radius:2px;background:#bb8251;
-     box-shadow:0 0 0 1px #e5bf86 inset;transition:transform .3s,background .3s,box-shadow .3s}
-  #cv-road .marks i.done{background:#059669;box-shadow:0 0 10px #059669;transform:translateY(-3px) scale(1.15)}
-  #cv-road .truck{position:absolute;bottom:4px;left:0;filter:drop-shadow(0 4px 8px rgba(15,23,42,.25)) drop-shadow(0 0 10px rgba(5,150,105,.2))}
-  @media (max-width:760px){#cv-road .truck{width:58px;height:26px}}
+  .stMainBlockContainer{padding-bottom:48px!important}
+  :root{--cv-tint:29,78,216}
+  #cv-depth .glow{transition:background 1.2s ease}
+  /* The dock gets its own rail: the app's scrolling area ends above it, so it never sits on top of content. */
+  html.cv-has-dock{--cv-rail:calc(68px + env(safe-area-inset-bottom))}
+  html.cv-has-dock .stApp [data-testid="stAppViewContainer"]{bottom:var(--cv-rail)!important;height:auto!important}
+  html.cv-has-dock [data-testid="stAppViewContainer"] > div,html.cv-has-dock [data-testid="stAppViewContainer"] [data-testid="stMain"]{height:100%!important;max-height:100%!important}
+  #cv-anloris{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:calc(11px + env(safe-area-inset-bottom));z-index:999990;
+     display:flex;align-items:center;gap:4px;padding:6px;border-radius:999px;background:rgba(255,255,255,.86);
+     -webkit-backdrop-filter:saturate(1.4) blur(18px);backdrop-filter:saturate(1.4) blur(18px);
+     box-shadow:0 1px 2px rgba(15,23,42,.06),0 12px 32px -8px rgba(15,23,42,.18);font:600 13px/1 Inter,-apple-system,"Segoe UI",sans-serif;
+     color:#0F172A;transform:translateY(0);animation:cvDockIn .6s cubic-bezier(.2,.8,.2,1) both}
+  #cv-anloris .brand{padding:0 10px 0 8px;letter-spacing:.18em;font-size:11px;color:#475569}
+  #cv-anloris a{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:999px;color:#0F172A;
+     text-decoration:none;transition:background .2s,transform .2s,color .2s;white-space:nowrap}
+  #cv-anloris a:hover,#cv-anloris a:focus-visible{background:rgba(var(--cv-tint),.09);color:rgb(var(--cv-tint));transform:translateY(-1px);outline:none}
+  #cv-anloris a svg{width:16px;height:16px;flex:none}
+  #cv-anloris .short{display:none}
+  #cv-anloris a.wa svg{color:#047857}
+  #cv-anloris a[aria-disabled=true]{opacity:.45;pointer-events:none}
+  @keyframes cvDockIn{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}
+  @media (max-width:760px){html.cv-has-dock{--cv-rail:calc(62px + env(safe-area-inset-bottom))}#cv-anloris{left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));justify-content:space-between}
+     #cv-anloris .brand{display:none}#cv-anloris a{padding:0 10px;font-size:12px}#cv-anloris .long{display:none}#cv-anloris .short{display:inline}}
+  @media (prefers-reduced-motion: reduce){#cv-anloris{animation:none}}
   @media (prefers-reduced-motion: reduce){#cv-depth i{transform:none!important}}`;
   D.head.appendChild(css);
 
   const depth = D.createElement('div');
   depth.id = 'cv-depth';
-  depth.innerHTML = '<i class="glow"></i><i class="grid"></i><i class="dust far"></i><i class="dust"></i>';
+  depth.innerHTML = '<i class="glow"></i><i class="dust far"></i><i class="dust"></i>';
   D.body.prepend(depth);
-  const [glow, grid, far, dust] = depth.children;
+  const [glow, far, dust] = depth.children;
 
-  // The delivery truck rides along the bottom of the screen with your scroll position.
-  const road = D.createElement('div');
-  road.id = 'cv-road';
-  road.innerHTML = `<div class="lane"></div><div class="marks"></div><div class="trail"></div>
-    <svg class="truck" viewBox="0 0 76 34" width="76" height="34" aria-hidden="true">
-      <rect x="3" y="22" width="66" height="5" rx="1.5" fill="#24344a"/>
-      <rect x="4" y="4" width="40" height="18" rx="2" fill="#e1e8e8"/>
-      <rect x="8" y="9" width="14" height="2" rx="1" fill="#36ad93" opacity=".9"/><rect x="8" y="13" width="22" height="1.6" rx=".8" fill="#9aa7ad"/>
-      <path d="M46 9h12l9 8v6H46z" fill="#36ad93"/><path d="M50 11h7l5.5 5H50z" fill="#24344a"/>
-      <rect x="68" y="18" width="3" height="3" rx="1" fill="#fff2c4"/><rect x="2" y="19" width="2.5" height="3" rx="1" fill="#ff5a36"/>
-      <g class="w" style="transform-origin:16px 27px"><circle cx="16" cy="27" r="5.5" fill="#202331"/><circle cx="16" cy="27" r="2.2" fill="#b1c2cc"/><path d="M16 22.5v9M11.5 27h9" stroke="#59646e" stroke-width="1"/></g>
-      <g class="w" style="transform-origin:57px 27px"><circle cx="57" cy="27" r="5.5" fill="#202331"/><circle cx="57" cy="27" r="2.2" fill="#b1c2cc"/><path d="M57 22.5v9M52.5 27h9" stroke="#59646e" stroke-width="1"/></g>
-    </svg>`;
-  D.body.appendChild(road);
-  const truckEl = road.querySelector('.truck'), trail = road.querySelector('.trail'), marks = road.querySelector('.marks');
-  const wheelsEl = road.querySelectorAll('.w');
+  // ANLORIS concierge dock: plain links only (no fetch, no cookies). Unconfigured links stay hidden.
+  const CFG = W.__cvDockCfg || {};
+  const ico = {
+    wa: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.1-1.2-.2-.2-.4-.3z"/></svg>',
+    mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg>',
+    suite: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>'};
+  const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const links = [];
+  if (CFG.whatsapp) links.push(`<a class="wa" href="https://wa.me/${esc(CFG.whatsapp)}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Direct Concierge">${ico.wa}<span>WhatsApp<span class="long"> Concierge</span></span></a>`);
+  if (CFG.email) links.push(`<a class="mail" href="mailto:${esc(CFG.email)}" aria-label="Email Advisor">${ico.mail}<span>Email<span class="long"> Advisor</span></span></a>`);
+  if (CFG.portfolio) links.push(`<a class="suite" href="${esc(CFG.portfolio)}" target="_blank" rel="noopener noreferrer" aria-label="Explore ATW. STUDIO and ANLORIS Suite">${ico.suite}<span class="long">Explore ATW. STUDIO &amp; ANLORIS Suite</span><span class="short">Suite</span></a>`);
+  if (links.length) {
+    const dock = D.createElement('nav');
+    dock.id = 'cv-anloris';
+    dock.setAttribute('aria-label', 'ANLORIS concierge');
+    dock.innerHTML = '<span class="brand">ANLORIS</span>' + links.join('');
+    D.body.appendChild(dock);
+    D.documentElement.classList.add('cv-has-dock');
+  }
+  // Ambient accent: a subtle tint that shifts when a new workspace or dataset loads.
+  function tint(rgb) { if (rgb) D.documentElement.style.setProperty('--cv-tint', rgb); }
+  tint(W.__cvTint);
 
   const PIN_MARK = 'id="cv-' + 'scrolly"';
   const mobile = () => W.innerWidth < 760;
@@ -120,11 +138,6 @@ ENGINE = r"""
     const prev = new Map(items.map(i => [i.el, i]));
     items = [];
     if (root) collect(root, W.innerHeight);
-    if (scroller && root) {  // one parcel on the road per section heading
-      const total = Math.max(1, scroller.scrollHeight - scroller.clientHeight), base = scroller.getBoundingClientRect().top - scroller.scrollTop;
-      const hs = Array.from(root.querySelectorAll('h3, h4')).map(h => Math.min(1, Math.max(0, (h.getBoundingClientRect().top - base - W.innerHeight * .5) / total)));
-      marks.innerHTML = hs.map(f => `<i data-f="${f.toFixed(4)}" style="left:${(2 + f * 94).toFixed(2)}%"></i>`).join('');
-    }
     items.forEach(i => {
       const old = prev.get(i.el); if (old) { i.ty = old.ty; i.s = old.s; }
       i.el.classList.add('cv-m');
@@ -141,16 +154,8 @@ ENGINE = r"""
     const st = scroller ? scroller.scrollTop : 0;
     const total = scroller ? Math.max(1, scroller.scrollHeight - scroller.clientHeight) : 1;
     const p = Math.min(1, st / total);
-    road.classList.toggle('on', total > 200);
-    const tw = truckEl.getBoundingClientRect().width || 76, x = (W.innerWidth * .02) + p * (W.innerWidth * .94 - tw);
-    truckEl.style.transform = `translate3d(${x.toFixed(1)}px, ${reduce ? 0 : (Math.sin(st * .05) * .6).toFixed(2)}px, 0)`;
-    trail.style.width = (x + tw * .1).toFixed(1) + 'px';
-    wheelsEl.forEach(w => w.style.transform = `rotate(${(st * 1.6) % 360}deg)`);
-    marks.querySelectorAll('i').forEach(m => m.classList.toggle('done', +m.dataset.f <= p + .005));
     if (!reduce) {
       glow.style.transform = `translate3d(${mx * -14}px, ${-st * .04 + my * -10}px, 0) scale(${1 + p * .14})`;
-      grid.style.transform = `perspective(700px) rotateX(64deg) translate3d(${mx * -22}px, 0, 0) scale(${1 + p * .25})`;
-      grid.style.backgroundPosition = `0 ${st * .45}px`;
       far.style.transform = `translate3d(${mx * -6}px, ${-st * .08}px, 0)`;
       dust.style.transform = `translate3d(${mx * -12}px, ${-st * .2}px, 0) scale(${1 + p * .1})`;
     }
@@ -190,12 +195,12 @@ ENGINE = r"""
   W.addEventListener('resize', () => { rescan(); }, { passive: true });
   W.addEventListener('pointermove', e => { mx = e.clientX / W.innerWidth - .5; my = e.clientY / W.innerHeight - .5; schedule(); }, { passive: true });
   let pending = 0;
-  const quiet = '.js-plotly-plot,[data-testid="stDataFrame"],[data-testid="stDataFrameResizable"],#cv-depth,[data-baseweb]';
+  const quiet = '.js-plotly-plot,[data-testid="stDataFrame"],[data-testid="stDataFrameResizable"],#cv-depth,#cv-anloris,[data-baseweb]';
   new MutationObserver(muts => {
     if (!muts.some(m => m.target.nodeType === 1 && !m.target.closest(quiet))) return;
     clearTimeout(pending); pending = setTimeout(rescan, 140);
   }).observe(D.body, { childList: true, subtree: true });
-  W.__cvMotion = { rescan };
+  W.__cvMotion = { rescan, tint };
   rescan();
 })();
 """
@@ -204,7 +209,8 @@ LOADER = """<!doctype html><html><body><script>
 (function(){
   try {
     const P = window.parent, D = P.document;
-    if (P.__cvMotion) { P.__cvMotion.rescan(); return; }
+    P.__cvDockCfg = %s; P.__cvTint = %s;
+    if (P.__cvMotion) { P.__cvMotion.tint(P.__cvTint); P.__cvMotion.rescan(); return; }
     const s = D.createElement('script');
     s.id = 'cv-motion';
     s.textContent = %s;
@@ -214,7 +220,29 @@ LOADER = """<!doctype html><html><body><script>
 </script></body></html>"""
 
 
-def install():
-    """Call once per run, at the top of the page."""
-    import json
-    components.html(LOADER % json.dumps(ENGINE), height=0)
+DEFAULT_EMAIL = "anjalo@anloris.ae"
+
+
+def dock_config() -> dict:
+    """Concierge links. The WhatsApp number and portfolio URL are deployment settings, never guessed:
+    a link whose setting is empty is simply not shown."""
+    digits = "".join(ch for ch in os.environ.get("ANLORIS_WHATSAPP", "") if ch.isdigit())
+    url = os.environ.get("ANLORIS_PORTFOLIO_URL", "").strip()
+    return {"whatsapp": digits, "email": os.environ.get("ANLORIS_EMAIL", DEFAULT_EMAIL).strip(),
+            "portfolio": url if url.startswith("https://") else ""}
+
+
+def tint_for(seed: str) -> str:
+    """A calm accent derived from the workspace + active data, kept inside the cobalt-to-violet family so it
+    never competes with the semantic colours. Returns "r,g,b"."""
+    if not seed:
+        return "29,78,216"
+    h = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16)
+    hue = 214 + (h % 46)  # 214° cobalt .. 260° indigo
+    r, g, b = colorsys.hls_to_rgb(hue / 360, .47, .72)
+    return f"{round(r * 255)},{round(g * 255)},{round(b * 255)}"
+
+
+def install(seed: str = ""):
+    """Call once per run, at the top of the page. `seed` (workspace + data digest) shifts the ambient tint."""
+    components.html(LOADER % (json.dumps(dock_config()), json.dumps(tint_for(seed)), json.dumps(ENGINE)), height=0)

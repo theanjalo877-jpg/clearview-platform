@@ -57,7 +57,7 @@ def trust_panel(v) -> str:
 def verdict_card(v) -> None:
     if v is None:
         return
-    profit_cls = "am" if v.profit is not None and v.profit < 0 else "em"
+    profit_cls = "cr" if v.profit is not None and v.profit < 0 else "em"
     profit = aed(v.profit, sign=True) if v.profit is not None else "Not yet known"
     profit_d = (f"{esc(v.profit_status)} · {v.margin_pct}% margin on {esc(aed(v.revenue))} revenue" if v.revenue and v.margin_pct is not None
                 else esc(v.profit_source or "Add a P&L or job-costing sheet"))
@@ -74,5 +74,5 @@ def verdict_card(v) -> None:
         f'<h3>{esc(v.headline)}</h3><div class="pair">'
         f'<div class="cell"><div class="l">{esc(v.profit_label)}</div><div class="n {profit_cls}">{esc(profit)}</div>'
         f'<div class="d">{profit_d}</div></div>'
-        f'<div class="cell"><div class="l">Cash timing</div><div class="n co">{esc(awaiting)}</div><div class="d">{timing_d}</div></div>'
+        f'<div class="cell"><div class="l">Cash timing</div><div class="n vi">{esc(awaiting)}</div><div class="d">{timing_d}</div></div>'
         f'</div><div class="line">{esc(v.summary)}</div>{trust_panel(v)}</div>', unsafe_allow_html=True)

@@ -268,22 +268,22 @@ def step_two(user: dict, ws: dict, role: str, desk) -> None:
 
 
 def executive_split(ws: dict, desk, data: dict) -> None:
-    """The 3D Cash & Margin Mind Map beside the live executive cards (same figures, two views)."""
-    from . import mindmap
+    """The 3D Liquidity Bridge beside the live executive cards (same figures, two views)."""
+    from . import bridge
     v = desk.verdict
     cur = ws["base_currency"]
     scenario = tested(ws, desk.forecast)
     left, right = st.columns([7, 3], gap="medium")
     with left:
-        mindmap.render(desk, data, scenario)
+        bridge.render(desk, data, scenario)
     with right:
         cards = [
-            ("Bank balance today", aed(desk.opening, cur) if desk.opening is not None else "Not entered", "em",
+            ("Bank balance today", aed(desk.opening, cur) if desk.opening is not None else "Not entered", "co",
              "Entered by you" if desk.opening is not None else "ClearView never assumes one"),
-            ("Awaiting settlement", aed(v.awaiting, cur) if v and v.awaiting else "—", "co",
+            ("Awaiting settlement", aed(v.awaiting, cur) if v and v.awaiting else "—", "vi",
              (v.awaiting_note if v and v.awaiting else "No pending amounts confirmed")),
             ("Lowest forecast balance", aed(v.low, cur) if v and v.low is not None else "—",
-             "am" if v and v.below_buffer else "em",
+             "cr" if v and v.low is not None and v.low < 0 else "am" if v and v.below_buffer else "em",
              (f"{v.low_day:%a %d %b} · {desk.forecast.horizon}-day window" if v and v.low_day else "Needs a bank balance and dated rows")),
             ("Upcoming payroll", aed(v.payroll, cur) if v and v.payroll else "—", "am",
              v.payroll_source if v and v.payroll else "No payroll rows yet"),

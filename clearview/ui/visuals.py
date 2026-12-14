@@ -14,9 +14,9 @@ LAYOUT = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
                               font=dict(family=FONT, color=INK, size=12.5)),
               legend=dict(orientation="h", y=1.1, x=0, font=dict(color=MUTED, size=12), bgcolor="rgba(0,0,0,0)",
                           itemsizing="constant"),
-              colorway=[TEAL, COPPER, "#2563EB", "#F59E0B", "#94A3B8"],
+              colorway=[TEAL, COPPER, "#1D4ED8", "#F59E0B", "#94A3B8"],
               separators=".,", transition=dict(duration=450, easing="cubic-in-out"))
-AXIS = dict(showline=False, ticks="", color=MUTED, tickfont=dict(family=FONT, size=11.5, color=MUTED),
+AXIS = dict(showline=False, showgrid=False, ticks="", color=MUTED, tickfont=dict(family=FONT, size=11.5, color=MUTED),
             title_font=dict(family=FONT, size=12, color=MUTED))
 CONFIG = {"displaylogo": False, "displayModeBar": "hover",
           "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d", "toggleSpikelines"],
@@ -79,9 +79,9 @@ def forecast_chart(fc, compare=None, frozen: dict | None = None, title: str = ""
                        borderpad=6, borderwidth=1, arrowwidth=1.2, arrowhead=0)
     fig.update_layout(**LAYOUT, height=420, title=dict(text=title, font=dict(family=DISPLAY, size=15, color=INK)),
                       hovermode="x unified")
-    fig.update_xaxes(**AXIS, showgrid=False, showspikes=True, spikecolor="#94A3B8", spikethickness=1, spikedash="dot",
+    fig.update_xaxes(**AXIS, showspikes=True, spikecolor="#94A3B8", spikethickness=1, spikedash="dot",
                      tickformat="%d %b", dtick=86400000 * 5)
-    fig.update_yaxes(**AXIS, gridcolor="rgba(100,116,139,.14)", griddash="dot", tickformat=",.0f", tickprefix=f"{fc.currency} ",
+    fig.update_yaxes(**AXIS, tickformat=",.0f", tickprefix=f"{fc.currency} ",
                      zeroline=True, zerolinecolor="#CBD5E1")
     return fig
 
@@ -108,7 +108,7 @@ def margin_sculpture(rows: list[dict], floor: float) -> go.Figure:
     ys = [float(r["cost"]) for r in rows] or [0, 1]
     fig.add_trace(go.Mesh3d(x=[0, max(xs), max(xs), 0], y=[0, 0, max(ys), max(ys)], z=[floor] * 4, i=[0, 0], j=[1, 2], k=[2, 3],
                             color=COPPER, opacity=.13, hoverinfo="skip", showlegend=False))
-    axis = dict(backgroundcolor="rgba(241,245,249,.7)", gridcolor="#E2E8F0", color=MUTED, showspikes=False, zeroline=False,
+    axis = dict(backgroundcolor="rgba(241,245,249,.7)", showgrid=False, color=MUTED, showspikes=False, zeroline=False,
                 tickfont=dict(family=FONT, size=10.5, color=MUTED), title_font=dict(family=DISPLAY, size=12, color=INK))
     fig.update_layout(**LAYOUT, height=480, scene=dict(xaxis=dict(title="Revenue", **axis), yaxis=dict(title="Cost", **axis),
                                                        zaxis=dict(title="Margin %", ticksuffix="%", **axis), bgcolor="rgba(0,0,0,0)",
@@ -143,6 +143,6 @@ def margin_by_category(rows: list[dict]) -> go.Figure:
                            font=dict(family=DISPLAY, size=12.5, color="#047857" if p >= 0 else "#B45309"))
     fig.update_layout(**{**LAYOUT, "margin": dict(l=min(220, 12 + 8 * max([len(c) for c in cats] or [8])), r=12, t=40, b=8)},
                       height=max(260, 70 * len(cats) + 90), barmode="overlay", bargap=.35)
-    fig.update_xaxes(**AXIS, gridcolor="rgba(100,116,139,.14)", griddash="dot", tickformat=",.0f", range=[0, top * 1.22])
+    fig.update_xaxes(**AXIS, tickformat=",.0f", range=[0, top * 1.22])
     fig.update_yaxes(**{**AXIS, "tickfont": dict(family=DISPLAY, size=12.5, color=INK)}, automargin=True, ticklabelstandoff=8)
     return fig

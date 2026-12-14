@@ -47,6 +47,9 @@ Data is stored in `data/clearview.db` (SQLite) unless configured otherwise.
 |---|---|
 | `DATABASE_URL` | PostgreSQL / Supabase connection string (`postgresql://…`). Recommended for anything beyond a demo. It can also be set in Streamlit secrets. |
 | `CLEARVIEW_DB_PATH` | Path for the SQLite file when `DATABASE_URL` is not set. |
+| `ANLORIS_WHATSAPP` | Number for the ANLORIS concierge dock's WhatsApp link (digits only are kept, e.g. `9715XXXXXXXX`). Empty: the link is hidden. |
+| `ANLORIS_EMAIL` | Email Advisor address in the dock. Default `anjalo@anloris.ae`. |
+| `ANLORIS_PORTFOLIO_URL` | `https://` link for "Explore ATW. STUDIO & ANLORIS Suite". Empty or non-https: the link is hidden. |
 | `CLEARVIEW_BACKUP_KEY` | Fernet key that turns on encrypted daily workspace backups. Generate one with `python -c "from clearview.backup import new_key; print(new_key())"`. |
 | `CLEARVIEW_BACKUP_DIR` | Where encrypted backups are written (default `backups/`). Point it at durable storage. |
 | `ANTHROPIC_API_KEY` + `CLEARVIEW_AI=1` | Optional AI rewording of the briefing (also run `pip install anthropic`). |
