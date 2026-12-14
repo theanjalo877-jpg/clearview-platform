@@ -2,7 +2,7 @@
 -- actual database role (for postgres.projectref on a pooler, usually postgres).
 -- SQL Editor current_user alone does not establish the app's identity.
 WITH expected(name) AS (VALUES ('cv_users'), ('cv_workspaces'), ('cv_memberships'),
-  ('cv_upload_batches'), ('cv_snapshots'), ('cv_scenario_runs'), ('cv_audit_log'))
+  ('cv_upload_batches'), ('cv_snapshots'), ('cv_scenario_runs'), ('cv_audit_log'), ('cv_mfa'))
 SELECT e.name, c.oid IS NOT NULL AS present, c.relrowsecurity AS rls,
        c.relforcerowsecurity AS forced, pg_get_userbyid(c.relowner) AS owner
 FROM expected e LEFT JOIN pg_class c ON c.relnamespace = 'public'::regnamespace
@@ -12,7 +12,7 @@ FROM expected e LEFT JOIN pg_class c ON c.relnamespace = 'public'::regnamespace
 SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
 FROM pg_policies WHERE schemaname='public' AND left(tablename,3)='cv_' ORDER BY 1,2;
 
--- Expect seven primary keys, unique email and unique (workspace_id,user_id).
+-- Expect eight primary keys (cv_mfa included), unique email and unique (workspace_id,user_id).
 SELECT t.relname, c.conname, c.convalidated, pg_get_constraintdef(c.oid) AS definition
 FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid
 WHERE t.relnamespace='public'::regnamespace AND left(t.relname,3)='cv_' ORDER BY 1,2;
@@ -37,3 +37,6 @@ SELECT r.rolname, s.relname, has_sequence_privilege(r.oid,s.oid,'USAGE') AS can_
 FROM pg_roles r CROSS JOIN pg_class s
 WHERE s.relnamespace='public'::regnamespace AND s.relkind='S' AND left(s.relname,3)='cv_'
   AND r.rolname IN ('anon','authenticated','service_role','REPLACE_WITH_LOGIN') ORDER BY 1,2;
+
+-- Backups bucket: expect one row, public = false (created by the app on the first cloud backup).
+SELECT id, name, public FROM storage.buckets WHERE id = 'clearview-backups';

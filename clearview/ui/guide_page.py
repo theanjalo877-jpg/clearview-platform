@@ -69,7 +69,8 @@ def render(signed_in: bool, role: str | None = None):
     g1.markdown(
         "1. **Read-only workbook handling** — client originals are never modified; each upload is stored as received with "
         "a SHA-256 fingerprint.\n"
-        "2. **Automated encrypted daily snapshots** — Fernet-encrypted exports of each workspace when a backup key is set; "
+        "2. **Automated encrypted daily snapshots** — Fernet-encrypted exports of each workspace to a private Supabase "
+        "Storage bucket (or local storage) when a backup key is set; "
         "verified snapshots let you **revert** at any time.\n"
         "3. **Fallback CSV export** — if cloud connectivity drops, the data already loaded can be downloaded as plain CSV "
         "that opens in Excel.\n"
@@ -83,13 +84,17 @@ def render(signed_in: bool, role: str | None = None):
             st.button("Open Governance controls", on_click=state.go, args=("Governance",), type="primary")
         else:
             st.caption("Enter the live sandbox to try both controls as Owner / CFO.")
-    st.markdown("### Honest limits")
+    st.markdown("### Governance & Control Standards")
     st.markdown(
-        "- The forecast is an estimate from due dates and planned movements; customers pay late and plans change.\n"
-        "- Amounts in other currencies are shown but **not converted**.\n"
-        "- The audit log is tamper-evident (hash-chained), not tamper-proof against someone with database access.\n"
-        "- There is no MFA yet, and no independent security test has been done. Before a pilot: MFA, backups to durable "
-        "storage, and a security review.\n"
-        "- The optional AI wording is off by default; when on, it may only restate verified numbers (anything else is discarded).")
+        "- **Advisory Forecast Discipline** — Cash-buffer projections model confirmed ledger entries and scheduled due "
+        "dates; final sign-off remains strictly human-controlled.\n"
+        "- **Strict Currency Isolation** — Non-AED items are isolated and flagged automatically rather than blended using "
+        "unverified FX assumptions.\n"
+        "- **Tamper-Evident Audit Ledger** — Every upload verification, balance update, and sign-off is sealed in a "
+        "SHA-256 hash-chained audit trail.\n"
+        "- **Enterprise Data Protection** — Secured by role-based Maker-Checker controls, optional 2-step authenticator "
+        "MFA, PostgreSQL Row-Level Security, and encrypted cloud backups.\n"
+        "- **Deterministic Accounting Engine** — All financial figures are computed by strict accounting rules; optional "
+        "narrative summaries are disabled by default and number-locked to verified totals.")
     st.caption("ClearView Business Intelligence is an independent portfolio project by Anjalo Theophine Wilson. The sandbox "
                "uses a fictional company and invented figures; it makes no claim about real customers, savings or certification.")

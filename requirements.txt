@@ -7,6 +7,8 @@ openpyxl>=3.1,<4.0
 xlrd>=2.0,<3.0
 cryptography>=42,<60           # encrypted backups
 reportlab>=4.0,<6.0            # management PDF
+pyotp==2.12.5                  # authenticator-app 2-step sign-in (TOTP)
+segno==1.6.6                   # QR code for authenticator setup (pure Python, drawn locally)
 
 SQLAlchemy==2.1.10
 psycopg2-binary==2.9.11

@@ -16,7 +16,7 @@ import streamlit as st
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from .. import db, services
+from .. import db, mfa, services
 
 PAGES = ["Decision Desk", "Data & Mapping", "Operations", "Reports", "Governance", "Guide"]
 DB_ERRORS = (SQLAlchemyError, db.Unavailable)
@@ -26,7 +26,7 @@ ACCOUNTS_DOWN = ("Sign-in is paused because the database cannot be reached. Plea
                  "the Live Sandbox still works.")
 ENDED = "Your session ended: the sandbox expired or your access changed. Start again below."
 SESSION_KEYS = ("local_demo", "uid", "wid", "sandbox", "people", "upload", "scenario", "scenario_result",
-                "briefing_ai", "bound_email", "_done")
+                "briefing_ai", "bound_email", "_done", "mfa_pending", "mfa_setup", "mfa_codes")
 
 
 # ---- engines ------------------------------------------------------------------
@@ -245,7 +245,7 @@ def signed_in() -> bool:
 def _bind(eng: Engine, user: dict, wid: int, **extra) -> None:
     """Tie this browser session to one user row. The email (unique, random for sandboxes) is checked on every
     run, so a session can never wander into another person's workspace if ids are ever reused."""
-    for key in ("scenario_result", "_done"):
+    for key in ("scenario_result", "_done", "mfa_pending", "mfa_setup", "mfa_codes"):
         st.session_state.pop(key, None)
     st.session_state.update(uid=user["id"], wid=wid, bound_email=user["email"],
                             local_demo=eng.dialect.name != "postgresql", **extra)
@@ -341,12 +341,65 @@ def sign_in(email: str, password: str) -> str | None:
             if user is None:
                 return "Email or password is not right."
             spaces = services.workspaces_for(conn, user["id"])
+            second_step = bool(spaces) and mfa.enabled(conn, user["id"])
     except DB_ERRORS as exc:
         logging.warning("ClearView sign-in failed (%s)", type(exc).__name__)
         return ACCOUNTS_DOWN
     if not spaces:
         return "This account is not a member of any workspace yet."
+    if second_step:
+        # Password accepted, but nothing is bound until the authenticator code is verified.
+        st.session_state["mfa_pending"] = {"uid": user["id"], "email": user["email"], "wid": spaces[0]["id"],
+                                           "until": time.time() + MFA_WINDOW}
+        return None
     _bind(eng, user, spaces[0]["id"], sandbox=False, page="Decision Desk", people=None)
+    return None
+
+
+MFA_WINDOW = 300   # seconds to enter the authenticator code after a correct password
+
+
+def mfa_pending() -> dict | None:
+    pending = st.session_state.get("mfa_pending")
+    if pending and time.time() > pending["until"]:
+        st.session_state.pop("mfa_pending", None)
+        st.session_state["flash_error"] = "The 2-step sign-in timed out. Enter your password again."
+        return None
+    return pending
+
+
+def cancel_mfa() -> None:
+    st.session_state.pop("mfa_pending", None)
+
+
+def verify_mfa(code: str) -> str | None:
+    """Second sign-in step. None when signed in, else a message for the person."""
+    pending = mfa_pending()
+    if not pending:
+        return "Enter your email and password first."
+    if not (code or "").strip() or len(code) > 32:
+        return "Enter the 6-digit code from your authenticator app, or a recovery code."
+    try:
+        eng = _accounts_engine()
+        with eng.begin() as conn:
+            user = services.find_user(conn, pending["uid"])
+            if user is None or user["email"] != pending["email"]:
+                st.session_state.pop("mfa_pending", None)
+                return "Enter your email and password again."
+            try:
+                ok = mfa.verify(conn, user, code)
+            except mfa.MfaError as exc:
+                return str(exc)
+            if ok and services.role_of(conn, pending["wid"], user["id"]) is None:
+                st.session_state.pop("mfa_pending", None)
+                return "This account is not a member of that workspace any more."
+    except DB_ERRORS as exc:
+        logging.warning("ClearView 2-step sign-in failed (%s)", type(exc).__name__)
+        return ACCOUNTS_DOWN
+    if not ok:
+        return "That code is not right, or it was already used. Try the newest code from your app."
+    st.session_state.pop("mfa_pending", None)
+    _bind(eng, user, pending["wid"], sandbox=False, page="Decision Desk", people=None)
     return None
 
 

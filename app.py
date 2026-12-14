@@ -23,8 +23,33 @@ def masthead(scene: str):
     components.html(MASTHEAD.replace("__SCENE__", scene), height=290)
 
 
+def second_step(pending: dict):
+    """After a correct password on an account with 2-step sign-in: the authenticator code."""
+    with st.container(border=True):
+        st.markdown("#### 2-step verification")
+        st.caption(f"Signing in as {pending['email']}. Enter the 6-digit code from your authenticator app, "
+                   "or one of your recovery codes.")
+        with st.form("mfa_signin"):
+            code = st.text_input("Authentication code", max_chars=32, autocomplete="one-time-code")
+            go, back = st.columns([1, 4])
+            verify = go.form_submit_button("Verify", type="primary")
+            cancel = back.form_submit_button("Cancel")
+        if cancel:
+            state.cancel_mfa()
+            st.rerun()
+        if verify:
+            err = state.verify_mfa(code)
+            if err:
+                st.error(err)
+            else:
+                st.rerun()
+
+
 def landing():
     masthead("finance")
+    pending = state.mfa_pending()
+    if pending:
+        second_step(pending)
     st.markdown('<div class="cv-hero"><h2>What needs my attention this week?</h2><p>ClearView reads the Excel or CSV '
                 'exports you already have, asks you to confirm what each column means, and builds one auditable weekly '
                 'desk: overdue receipts, supplier payments, a 30-day cash-buffer forecast and job margins — every '
@@ -47,6 +72,8 @@ def landing():
                 'Record the owner sign-off, then download the management PDF, Excel or JSON.</div></div>', unsafe_allow_html=True)
     tab_guide, tab_in, tab_new = st.tabs(["Executive overview & UAE guide", "Sign in", "Create a workspace"])
     with tab_in:
+        if pending:
+            st.caption("Finish the 2-step verification at the top of the page, or cancel it to start again.")
         with st.form("signin"):
             email = st.text_input("Email")
             pw = st.text_input("Password", type="password")

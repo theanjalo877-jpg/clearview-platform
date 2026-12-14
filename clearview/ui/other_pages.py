@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from .. import audit, backup, briefing, reports, services
+from .. import audit, backup, briefing, mfa, reports, services
 from ..db import backend_name
 from ..kpi import settings_with_defaults
 from . import state
@@ -141,7 +141,9 @@ def governance(user, ws, role):
             "- **Read-only originals** — uploads are stored byte-for-byte with a SHA-256 fingerprint and never edited.\n"
             "- **Maker-checker** — an upload reaches the desk only after an Owner / CFO other than the uploader verifies it.\n"
             "- **Snapshots** — every verification records a snapshot of the data in use, settings and opening balance.\n"
-            "- **Encrypted daily backups** — when a backup key is configured (see below).\n"
+            "- **Encrypted daily backups** — Fernet-encrypted, to the private `clearview-backups` Supabase Storage bucket "
+            "when configured, otherwise local (status below).\n"
+            "- **2-step sign-in** — authenticator-app codes for registered accounts (Account security below).\n"
             "- **Offline fallback** — Reports › Fallback CSV works from data already loaded.\n"
             "- **Human sign-off** — the forecast is advisory; the owner signs off before anyone acts on it.")
         st.markdown(f"Storage: **{backend_name(eng)}**. Audit chain: {'✅' if ok else '⚠️'} {msg}")
@@ -192,6 +194,8 @@ def governance(user, ws, role):
         if not role or not services.can(role, "revert"):
             st.caption("Revert and freeze are Owner / CFO controls.")
 
+    account_security(user)
+
     st.markdown("#### Thresholds & settings")
     s = settings_with_defaults(ws["settings_json"])
     editable = services.can(role, "settings")
@@ -238,3 +242,89 @@ def governance(user, ws, role):
     table([{"at": r["at"], "actor": r["actor"], "action": r["action"],
             "detail": ", ".join(f"{k}={v}" for k, v in r["detail_json"].items() if k != "mapping")[:160],
             "hash": r["hash"][:12]} for r in log], {"at": "At (UTC)", "actor": "Who", "action": "Action", "detail": "Detail", "hash": "Hash"})
+
+
+def account_security(user):
+    """Governance › Account security: authenticator-app 2-step sign-in for the signed-in registered user."""
+    st.markdown("#### Account security")
+    if user.get("is_sandbox") or not user.get("password_hash"):
+        st.caption("2-step authenticator sign-in protects registered accounts. Sandbox personas have no password, "
+                   "so the demo stays one click.")
+        return
+    with state.engine().begin() as conn:
+        info = mfa.status(conn, user["id"])
+    codes = st.session_state.get("mfa_codes")
+    if codes and codes.get("uid") == user["id"]:
+        st.success("Save these recovery codes now. Each works once if you lose your phone; they are not shown again.")
+        st.code("\n".join(codes["codes"]), language=None)
+        st.download_button("Download recovery codes", "\n".join(codes["codes"]) + "\n",
+                           file_name="clearview-recovery-codes.txt", mime="text/plain")
+        if st.button("I have saved them"):
+            st.session_state.pop("mfa_codes", None)
+            st.rerun()
+    if info["enabled"]:
+        st.markdown(f"2-step sign-in: **on** since {str(info['enabled_at'])[:16]} UTC · "
+                    f"{info['recovery_left']} recovery code{'s' if info['recovery_left'] != 1 else ''} left.")
+        with st.form("mfa_manage"):
+            code = st.text_input("Current code from your app (or a recovery code to turn it off)", max_chars=32,
+                                 autocomplete="one-time-code")
+            a, b = st.columns(2)
+            regen = a.form_submit_button("New recovery codes")
+            off = b.form_submit_button("Turn off 2-step sign-in")
+        if regen:
+            def run():
+                with state.engine().begin() as conn:
+                    return mfa.regenerate(conn, user, code)
+            new = state.act("mfa.regenerate", run)
+            if new:
+                st.session_state["mfa_codes"] = {"uid": user["id"], "codes": new}
+                st.rerun()
+        if off:
+            def run_off():
+                with state.engine().begin() as conn:
+                    mfa.disable(conn, user, code)
+                return True
+            if state.act("mfa.disable", run_off):
+                st.toast("2-step sign-in is off. Recorded in the audit log.")
+                st.rerun()
+        return
+    st.markdown("2-step sign-in: **off**. Add an authenticator app (Google Authenticator, Microsoft Authenticator, "
+                "1Password, Authy …) so a password alone cannot open this workspace.")
+    setup = st.session_state.get("mfa_setup")
+    if not (setup and setup.get("uid") == user["id"] and info["pending"]):
+        if st.button("Set up authenticator app", type="primary"):
+            def start():
+                with state.engine().begin() as conn:
+                    return mfa.begin(conn, user)
+            started = state.act("mfa.begin", start)
+            if started:
+                secret, uri = started
+                st.session_state["mfa_setup"] = {"uid": user["id"], "secret": secret, "uri": uri}
+                st.rerun()
+        return
+    qr, steps = st.columns([1, 2], gap="large")
+    qr.image(mfa.qr_png(setup["uri"]), caption="Scan with your authenticator app", width=200)
+    with steps:
+        st.markdown("1. Scan the code, or enter this setup key by hand (time-based, 6 digits):")
+        st.code(" ".join(setup["secret"][i:i + 4] for i in range(0, len(setup["secret"]), 4)), language=None)
+        with st.expander("Setup link (otpauth URI)"):
+            st.code(setup["uri"], language=None)
+        st.markdown("2. Enter the 6-digit code the app shows to switch 2-step sign-in on.")
+        with st.form("mfa_activate"):
+            code = st.text_input("6-digit code", max_chars=8, autocomplete="one-time-code")
+            a, b = st.columns(2)
+            confirm = a.form_submit_button("Verify & turn on", type="primary")
+            cancel = b.form_submit_button("Cancel setup")
+        if cancel:
+            st.session_state.pop("mfa_setup", None)
+            st.rerun()
+        if confirm:
+            def finish():
+                with state.engine().begin() as conn:
+                    return mfa.activate(conn, user, code)
+            new = state.act("mfa.activate", finish)
+            if new:
+                st.session_state.pop("mfa_setup", None)
+                st.session_state["mfa_codes"] = {"uid": user["id"], "codes": new}
+                st.toast("2-step sign-in is on. Recorded in the audit log.")
+                st.rerun()

@@ -51,6 +51,19 @@ users = Table(
     **NO_REUSE,
 )
 
+# Authenticator-app (TOTP) 2-step sign-in for registered accounts. One row per user who started or finished setup.
+# `secret`/`pending` are encrypted with CLEARVIEW_MFA_KEY when it is set ("f:" prefix); recovery codes are stored
+# only as SHA-256 hashes; `last_step` stops a code from being used twice.
+mfa = Table(
+    "cv_mfa", metadata,
+    Column("user_id", Integer, ForeignKey("cv_users.id"), primary_key=True, autoincrement=False),
+    Column("secret", String(255)),
+    Column("pending", String(255)),
+    Column("enabled_at", DateTime(timezone=True)),
+    Column("recovery_json", JSON, nullable=False, default=list),
+    Column("last_step", Integer, nullable=False, default=0),
+)
+
 workspaces = Table(
     "cv_workspaces", metadata,
     Column("id", Integer, primary_key=True),

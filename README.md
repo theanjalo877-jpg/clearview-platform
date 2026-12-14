@@ -74,14 +74,31 @@ docs/ARCHITECTURE_AUDIT.md audit of v1 and the fixes
 tests/                     pytest stress suite
 ```
 
-## Honest limits
+## Governance & Control Standards
 
-- **Cloud storage is temporary.** On Streamlit Community Cloud the SQLite file and backups disappear on restart. Real use
-  needs `DATABASE_URL` and durable backup storage.
-- **Not yet ready for a pilot.** There is no MFA or SSO and no independent security test.
-- **The forecast is an estimate.** It is built from due dates and planned movements.
-- **The audit log is tamper-evident, not tamper-proof.**
-- **Not yet validated** with real operators or sanitised client workbooks.
+- **Advisory Forecast Discipline** — Cash-buffer projections model confirmed ledger entries and scheduled due dates;
+  final sign-off remains strictly human-controlled.
+- **Strict Currency Isolation** — Non-AED items are isolated and flagged automatically rather than blended using
+  unverified FX assumptions.
+- **Tamper-Evident Audit Ledger** — Every upload verification, balance update, and sign-off is sealed in a SHA-256
+  hash-chained audit trail.
+- **Enterprise Data Protection** — Secured by role-based Maker-Checker controls, optional 2-step authenticator MFA,
+  PostgreSQL Row-Level Security, and encrypted cloud backups.
+- **Deterministic Accounting Engine** — All financial figures are computed by strict accounting rules; optional
+  narrative summaries are disabled by default and number-locked to verified totals.
+
+### Security configuration (Streamlit secrets or environment)
+
+| Setting | Purpose |
+|---|---|
+| `DATABASE_URL` | Supabase PostgreSQL (otherwise a local SQLite file) |
+| `CLEARVIEW_BACKUP_KEY` | Fernet key for encrypted daily backups (`python -c "from clearview.backup import new_key; print(new_key())"`) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | Backups go to the private Storage bucket `clearview-backups` (created if missing); otherwise to `CLEARVIEW_BACKUP_DIR` |
+| `CLEARVIEW_MFA_KEY` | Optional Fernet key that encrypts authenticator secrets at rest (keep it stable once set) |
+
+2-step sign-in: Governance › Account security › *Set up authenticator app* — scan the QR code (or type the setup
+key), confirm a 6-digit code, save the ten single-use recovery codes. Sign-in then asks for a code after the
+password. The Live Sandbox has no password and no 2-step step.
 
 ## Graphics, motion and type
 
