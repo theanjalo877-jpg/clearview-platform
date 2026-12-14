@@ -15,7 +15,7 @@ from pathlib import Path
 from sqlalchemy import (JSON, Boolean, Column, DateTime, ForeignKey, Integer, LargeBinary, MetaData, String, Table,
                         Text, UniqueConstraint, create_engine, event)
 from sqlalchemy.engine import Engine, make_url
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
 metadata = MetaData()
@@ -170,18 +170,24 @@ def is_remote(url: str) -> bool:
     return url.startswith(("postgres:", "postgresql:", "postgresql+"))
 
 
-def protect(conn) -> None:
-    """Row-level security on every ClearView table, every start (idempotent).
+def protect(conn) -> list[str]:
+    """Row-level security on every ClearView table. Returns the tables it had to switch on.
 
     Supabase exposes public-schema tables through its Data API. With RLS on and no policies, only the
     server-side owner role this app connects with can read them: renamed legacy tables are covered too.
+    One catalogue query finds tables still missing it, so a restart against a protected database issues
+    no ALTER at all. This runs when an engine is created (once per process, see ui.state._engine),
+    never on a page run or a sandbox click.
     """
     if conn.dialect.name != "postgresql":
-        return
-    existing = set(inspect(conn).get_table_names())
-    for table in metadata.sorted_tables:
-        if table.name in existing:
-            conn.exec_driver_sql(f'ALTER TABLE "{table.name}" ENABLE ROW LEVEL SECURITY')
+        return []
+    names = [t.name for t in metadata.sorted_tables]
+    missing = [r[0] for r in conn.execute(text(
+        "SELECT c.relname FROM pg_class c WHERE c.relnamespace = current_schema()::regnamespace "
+        "AND c.relkind = 'r' AND NOT c.relrowsecurity AND c.relname = ANY(:names)"), {"names": names})]
+    for name in sorted(missing, key=names.index):
+        conn.exec_driver_sql(f'ALTER TABLE "{name}" ENABLE ROW LEVEL SECURITY')
+    return missing
 
 
 def initialise(conn):
@@ -196,7 +202,9 @@ def initialise(conn):
                for name, table in legacy.items()):
             for name, table in legacy.items():
                 conn.exec_driver_sql(f'ALTER TABLE "{name}" RENAME TO "{table.name}"')
-    metadata.create_all(conn)
+            existing = set(inspect(conn).get_table_names())
+    if not set(metadata.tables) <= existing:   # already there: skip create_all's one-query-per-table check
+        metadata.create_all(conn)
     protect(conn)
 
 

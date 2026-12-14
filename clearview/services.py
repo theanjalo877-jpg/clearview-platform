@@ -256,17 +256,23 @@ def reject_batch(conn, wid: int, actor: dict, bid: int, reason: str) -> None:
     audit.record(conn, wid, actor["email"], "upload.rejected", {"batch": bid, "reason": reason[:500]})
 
 
-def stored_normalized(conn, bid: int) -> dict:
-    """The normalised rows saved with an upload. Never changes after the upload is saved."""
-    return conn.execute(select(upload_batches.c.normalized_json).where(upload_batches.c.id == bid)).scalar_one()
+def stored_normalized(conn, bids) -> dict[int, dict]:
+    """The normalised rows saved with these uploads, in one query. They never change after an upload is saved."""
+    bids = list(bids)
+    if not bids:
+        return {}
+    return dict(conn.execute(select(upload_batches.c.id, upload_batches.c.normalized_json)
+                             .where(upload_batches.c.id.in_(bids))).all())
 
 
 def load_data(conn, wid: int, include_pending: bool = False, loader=None) -> tuple[dict[str, Normalized | None], dict[str, dict]]:
     """Active (verified) data per dataset; optionally the newest pending upload instead, for preview.
 
-    `loader(conn, batch_row)` returns the stored normalised JSON; the app passes a cached one.
+    A fixed number of queries whatever the number of datasets: the workspace, the upload rows, their stored
+    rows. `loader(conn, rows)` returns {batch id: normalised JSON} for those upload rows; the app passes a
+    cached one.
     """
-    loader = loader or (lambda c, row: stored_normalized(c, row.id))
+    loader = loader or (lambda c, rows: stored_normalized(c, [r.id for r in rows]))
     ws = workspace(conn, wid)
     ids = dict(ws["active_json"] or {})
     if include_pending:
@@ -274,11 +280,17 @@ def load_data(conn, wid: int, include_pending: bool = False, loader=None) -> tup
             ids[b["dataset"]] = b["id"]
     out: dict[str, Normalized | None] = {k: None for k in ("receivables", "payables", "cash_plan", "jobs")}
     meta: dict[str, dict] = {}
+    if not ids:
+        return out, meta
     cols = [c for c in upload_batches.c if c.name not in ("original", "normalized_json")]
+    rows = {r.id: r for r in conn.execute(select(*cols).where(upload_batches.c.id.in_(list(ids.values())),
+                                                             upload_batches.c.workspace_id == wid))}
+    found = [rows[bid] for bid in dict.fromkeys(ids.values()) if bid in rows]
+    stored = loader(conn, found) if found else {}
     for dataset, bid in ids.items():
-        row = conn.execute(select(*cols).where(upload_batches.c.id == bid, upload_batches.c.workspace_id == wid)).first()
+        row = rows.get(bid)
         if row is not None:
-            out[dataset] = Normalized.from_json(loader(conn, row))
+            out[dataset] = Normalized.from_json(stored[bid])
             meta[dataset] = {k: getattr(row, k) for k in ("id", "filename", "sheet", "sha256", "status", "uploaded_at",
                                                            "verified_at", "uploaded_by", "verified_by")}
     return out, meta
@@ -388,10 +400,15 @@ def purge_expired_sandboxes(conn) -> int:
     return len(expired)
 
 
-def claim_sandbox(conn, wid: int) -> None:
-    """A pre-seeded sandbox's 24 hours start when a visitor takes it, not when the server started."""
-    conn.execute(update(workspaces).where(workspaces.c.id == wid, workspaces.c.is_sandbox.is_(True))
-                 .values(expires_at=now() + timedelta(hours=SANDBOX_HOURS)))
+def claim_sandbox(conn, wid: int) -> bool:
+    """A pre-built sandbox's 24 hours start when a visitor takes it, not when it was built.
+
+    One statement. False if the sandbox is gone (purged after sitting unclaimed past its expiry).
+    """
+    result = conn.execute(update(workspaces).where(workspaces.c.id == wid, workspaces.c.is_sandbox.is_(True),
+                                                   workspaces.c.expires_at >= now())
+                          .values(expires_at=now() + timedelta(hours=SANDBOX_HOURS)))
+    return result.rowcount == 1
 
 
 def create_sandbox(conn, today: date | None = None) -> tuple[int, dict[str, dict]]:

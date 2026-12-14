@@ -7,9 +7,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 import time
 from datetime import date, datetime
-from queue import Empty, SimpleQueue
 from zoneinfo import ZoneInfo
 
 import streamlit as st
@@ -56,30 +56,74 @@ def _resolve() -> Engine:
     return _engine(db.local_url())
 
 
-@st.cache_resource(show_spinner=False)
-def _ready() -> SimpleQueue:
-    return SimpleQueue()
+class Pool:
+    """One pre-built, unclaimed sandbox per database, kept ready so "Enter Live Sandbox" only has to claim it.
+
+    Building a sandbox takes about a hundred statements, which is seconds over a remote connection. That work
+    happens here, in a background thread, between clicks. The thread only touches the database: no Streamlit
+    call, no session state. Each ready sandbox is handed to exactly one visitor.
+    """
+
+    WAIT = 20.0      # a click while the next one is still being built waits for it rather than building a second
+    BACKOFF = 60.0   # after a failed build, page runs do not start another for this long
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._ready: dict[str, tuple] = {}
+        self._building: dict[str, threading.Event] = {}
+        self._failed: dict[str, float] = {}
+
+    def warm(self, eng: Engine) -> None:
+        """Start building one sandbox in the background unless one is ready or on its way. Never blocks."""
+        key = str(eng.url)
+        with self._lock:
+            if key in self._ready or key in self._building or time.monotonic() < self._failed.get(key, 0):
+                return
+            done = self._building[key] = threading.Event()
+        threading.Thread(target=self._build, args=(eng, key, done), name="clearview-prewarm", daemon=True).start()
+
+    def _build(self, eng: Engine, key: str, done: threading.Event) -> None:
+        day = today()
+        try:
+            with eng.begin() as conn:
+                item = services.create_sandbox(conn, day)
+            with self._lock:
+                self._ready[key] = (day, item)
+        except Exception as exc:   # a background helper: log it, the click falls back to building directly
+            logging.warning("ClearView sandbox pre-warm failed (%s)", type(exc).__name__)
+            with self._lock:
+                self._failed[key] = time.monotonic() + self.BACKOFF
+        finally:
+            with self._lock:
+                self._building.pop(key, None)
+            done.set()
+
+    def take(self, eng: Engine, wait: float = 0.0):
+        """The ready (wid, people) for this database and today, or None. Optionally waits for one being built."""
+        key = str(eng.url)
+        with self._lock:
+            pending = self._building.get(key)
+        if pending is not None and wait:
+            pending.wait(wait)
+        with self._lock:
+            day, item = self._ready.pop(key, (None, None))
+        return item if day == today() else None
+
+    def ready(self, eng: Engine) -> bool:
+        with self._lock:
+            return str(eng.url) in self._ready
 
 
 @st.cache_resource(show_spinner=False)
-def _seed(url: str) -> bool:
-    """On a brand-new database, prepare one sandbox so the first visitor does not wait for it."""
-    eng = _engine(url)
-    with eng.begin() as conn:
-        if not services.counts(conn)["workspaces"]:
-            _ready().put((today(), str(eng.url), services.create_sandbox(conn, today())))
-    return True
+def pool() -> Pool:
+    return Pool()
 
 
-def startup() -> tuple[Engine, SimpleQueue]:
+def startup() -> Engine:
+    """Every run: the engine for new visitors, and a sandbox warming up for the next one (non-blocking)."""
     eng = _resolve()
-    try:
-        _seed(eng.url.render_as_string(hide_password=False))
-    except DB_ERRORS as exc:
-        logging.warning("ClearView sandbox seed skipped (%s)", type(exc).__name__)
-        if eng.dialect.name == "postgresql":
-            db.mark_down()
-    return eng, _ready()
+    pool().warm(eng)
+    return eng
 
 
 def engine() -> Engine:
@@ -111,16 +155,17 @@ def backend_key(eng: Engine) -> str:
 
 
 @st.cache_data(ttl=3600, max_entries=256, show_spinner=False)
-def _normalized(backend: str, bid: int, sha256: str, uploaded_at: str, _conn) -> dict:
-    # Stored uploads are never edited after they are saved, so their rows can be cached by identity.
-    # `_conn` is not part of the cache key (leading underscore).
-    return services.stored_normalized(_conn, bid)
+def _normalized(backend: str, uploads: tuple, _conn) -> dict:
+    # Stored uploads are never edited after they are saved, so their rows can be cached by identity
+    # (id, sha256, upload time). All of a desk's uploads come back in one query. `_conn` is not part of the
+    # cache key (leading underscore).
+    return services.stored_normalized(_conn, [bid for bid, _, _ in uploads])
 
 
 def load_data(conn, wid: int, include_pending: bool = False):
     key = backend_key(conn.engine)
-    return services.load_data(conn, wid, include_pending,
-                              loader=lambda c, row: _normalized(key, row.id, row.sha256, str(row.uploaded_at), c))
+    return services.load_data(conn, wid, include_pending, loader=lambda c, rows: _normalized(
+        key, tuple((r.id, r.sha256, str(r.uploaded_at)) for r in rows), c))
 
 
 # ---- guarded writes -------------------------------------------------------------
@@ -219,32 +264,39 @@ def current() -> tuple[dict, dict, str]:
     return user, ws, role
 
 
+OPENING = "Opening Mariam Haddad's live workspace…"
+
+
+def _claim(eng: Engine, wait: float) -> tuple[int, dict] | None:
+    """Take the pre-built sandbox: one UPDATE, one round trip. None if there is none or it was purged meanwhile."""
+    item = pool().take(eng, wait)
+    if item is None:
+        return None
+    wid, people = item
+    with eng.begin() as conn:
+        claimed = services.claim_sandbox(conn, wid)
+    return item if claimed else None
+
+
 @guarded
 def enter_sandbox():
-    eng, ready = startup()
-    wid = people = None
-    # A pre-seeded workspace can be claimed exactly once, never shared.
+    eng = startup()
     try:
-        day, backend, (wid, people) = ready.get_nowait()
-        if day != today() or backend != str(eng.url):
-            raise Empty
+        # A pre-built workspace can be claimed exactly once, never shared.
+        item = _claim(eng, Pool.WAIT)
+        if item is None:
+            with eng.begin() as conn:
+                item = services.create_sandbox(conn, today())
+    except SQLAlchemyError:
+        if eng.dialect.name != "postgresql":
+            raise
+        logging.warning("PostgreSQL unavailable at sandbox entry, using local demo")
+        db.mark_down()
+        eng = _engine(db.local_url())
         with eng.begin() as conn:
-            services.workspace(conn, wid)
-            services.claim_sandbox(conn, wid)
-    except (Empty, SQLAlchemyError, LookupError):
-        wid = people = None
-    if wid is None:
-        try:
-            with eng.begin() as conn:
-                wid, people = services.create_sandbox(conn, today())
-        except SQLAlchemyError:
-            if eng.dialect.name != "postgresql":
-                raise
-            logging.warning("PostgreSQL unavailable at sandbox entry, using local demo")
-            db.mark_down()
-            eng = _engine(db.local_url())
-            with eng.begin() as conn:
-                wid, people = services.create_sandbox(conn, today())
+            item = services.create_sandbox(conn, today())
+    wid, people = item
+    pool().warm(eng)   # the next visitor's sandbox, built while this one looks around
     _bind(eng, people["owner"], wid, sandbox=True, page="Decision Desk",
           people={role: p["id"] for role, p in people.items()}, flash="sandbox")
 

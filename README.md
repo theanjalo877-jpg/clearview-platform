@@ -107,8 +107,18 @@ ClearView creates seven `cv_` tables. An existing complete legacy ClearView sche
 - **Engines** live in `st.cache_resource` with `pool_pre_ping`; stored upload rows (never edited after saving)
   are cached with `st.cache_data`. Everything runs on Streamlit's Python session channel.
 - **Sessions** are tied to the signed-in user's unique email and re-checked on every run; SQLite tables use
-  AUTOINCREMENT so ids are never reused. Row-level security is (re)enabled on every `cv_` table at start-up.
+  AUTOINCREMENT so ids are never reused. Row-level security is checked once per process, when the engine is
+  created: one catalogue query, and an `ALTER TABLE … ENABLE ROW LEVEL SECURITY` only for a table missing it.
 - **Double submits** (sign-off, saved tests, uploads) are recorded once.
+
+### Speed over a remote database
+
+- **Enter Live Sandbox** claims a sandbox built in the background beforehand: one `UPDATE` (two round trips with
+  its commit), about 0.4 s even at 200 ms per round trip. The next one starts building right after, off the page
+  path; if two visitors click at once, the second waits for it or builds one directly behind the spinner.
+- The desk's data is three queries whatever the number of uploads.
+- The footer shows `ClearView · build <commit>` (read from `.git`, or `CLEARVIEW_BUILD` if set) to confirm which
+  version is live.
 
 ### Tests
 

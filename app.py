@@ -33,8 +33,11 @@ def landing():
     hero(height=340, copy='<div style="position:absolute;left:18px;bottom:14px;z-index:3;color:#93A1A8;font-size:12px">'
                           'Six scattered spreadsheets → one 30-day decision desk. Teal: above your cash buffer · copper: below it.</div>')
     c1, c2 = st.columns([1, 2])
-    c1.button("Enter Live Sandbox  →", type="primary", on_click=state.enter_sandbox, width="stretch",
-              help="Opens a private, pre-loaded fictional UAE garage & transport business. No sign-up. Deleted after 24 hours.")
+    if c1.button("Enter Live Sandbox  →", type="primary", width="stretch",
+                 help="Opens a private, pre-loaded fictional UAE garage & transport business. No sign-up. Deleted after 24 hours."):
+        with st.spinner(state.OPENING):
+            state.enter_sandbox()
+        st.rerun()
     c2.markdown('<div class="cv-note">One click, no login: you become <b>Mariam Haddad, Owner / CFO</b> of a fictional '
                 'Dubai garage &amp; transport company, and can switch to the Accountant or Operations Lead at any time.</div>',
                 unsafe_allow_html=True)
@@ -145,6 +148,13 @@ def run():
         st.error("Something went wrong while drawing this page. Your saved data is safe. "
                  "Please try again; if it keeps happening, sign out and back in.")
         st.button("Try again", type="primary")
+    footer()
+
+
+def footer():
+    """One quiet line: which commit is live, to check a deployment at a glance."""
+    from clearview import build
+    st.caption(f"ClearView · {build.tag()}", help="The code version serving this page.")
 
 
 run()
