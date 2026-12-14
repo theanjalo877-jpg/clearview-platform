@@ -8,11 +8,11 @@ from decimal import Decimal
 import pandas as pd
 import streamlit as st
 
-# Warm alabaster & glass: a #F6F7F9 canvas with borderless white planes, obsidian-navy text. Meaning is carried by
+# Swiss-editorial fintech: a #EEF2F6 stone canvas, navy hero surfaces with borderless white planes, obsidian-navy text. Meaning is carried by
 # colour, always the same: cobalt = bank cash today · emerald = confirmed inflows and operating profit ·
 # violet = delayed insurance / credit receivables (31-90 days) · amber = bills, loans and payroll ·
 # crimson = a cash dip below zero.
-NAVY, WHITE, ALABASTER = "#0F172A", "#FFFFFF", "#F6F7F9"
+NAVY, WHITE, ALABASTER = "#0F172A", "#FFFFFF", "#EEF2F6"   # warm stone-slate page canvas
 EMERALD, COBALT, AMBER = "#047857", "#1D4ED8", "#D97706"
 VIOLET, CRIMSON = "#6D28D9", "#DC2626"
 SEMANTIC = {"bank": COBALT, "inflow": EMERALD, "receivable": VIOLET, "commitment": AMBER, "deficit": CRIMSON}
@@ -140,6 +140,41 @@ div[data-testid="stForm"]{{border:0!important;background:#fff;box-shadow:var(--p
 [data-testid="stMetricValue"]{{font-variant-numeric:tabular-nums}}
 .cv-legend{{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;color:#334155;margin:4px 0 10px}}
 .cv-legend i{{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}}
+/* Swiss-editorial layer: stone canvas, deep-navy hero verdict, white cards with semantic accent bars. */
+.stApp{{background:#EEF2F6!important}}
+.stMarkdown h3{{font-size:clamp(22px,2.2vw,28px)!important;font-weight:720!important;color:#0B1120!important;letter-spacing:-.03em}}
+.cv-verdict.hero{{background:radial-gradient(80% 140% at 100% 0%,rgba(30,58,138,.55),transparent 60%),
+  radial-gradient(60% 120% at 0% 100%,rgba(6,78,59,.45),transparent 60%),linear-gradient(135deg,#0B1120,#0F172A 55%,#131C31)!important;
+  color:#E2E8F0;box-shadow:0 26px 54px -26px rgba(2,6,23,.75)!important;padding:24px 26px;border-radius:22px}}
+.cv-verdict.hero::before{{display:none}}
+.cv-verdict.hero .k{{color:#FBBF24;letter-spacing:.2em}}
+.cv-verdict.hero h3{{color:#FFFFFF!important;font-size:clamp(21px,2.4vw,28px)!important}}
+.cv-verdict.hero .cell{{background:rgba(255,255,255,.06)!important;box-shadow:inset 0 0 0 1px rgba(148,163,184,.18)!important;padding:14px 16px}}
+.cv-verdict.hero .cell .l{{color:#94A3B8}}
+.cv-verdict.hero .cell .n{{font-size:clamp(26px,2.6vw,34px);font-variant-numeric:tabular-nums}}
+.cv-verdict.hero .cell .d{{color:#CBD5E1}}
+.cv-verdict.hero .em{{color:#34D399}} .cv-verdict.hero .co{{color:#60A5FA}} .cv-verdict.hero .vi{{color:#C4B5FD}}
+.cv-verdict.hero .am{{color:#FBBF24}} .cv-verdict.hero .cr{{color:#F87171}}
+.cv-verdict.hero .line{{background:rgba(251,191,36,.10);color:#FEF3C7;box-shadow:inset 3px 0 0 #FBBF24}}
+.cv-verdict.hero .cv-trust .g{{background:rgba(255,255,255,.05)!important;box-shadow:inset 0 0 0 1px rgba(148,163,184,.16)!important}}
+.cv-verdict.hero .cv-trust .g.a{{background:rgba(109,40,217,.14)!important;box-shadow:inset 0 0 0 1.5px rgba(196,181,253,.45)!important}}
+.cv-verdict.hero .cv-trust .g.f h5{{color:#34D399}} .cv-verdict.hero .cv-trust .g.i h5{{color:#E2E8F0}} .cv-verdict.hero .cv-trust .g.a h5{{color:#C4B5FD}}
+.cv-verdict.hero .cv-trust .r{{border-top-color:rgba(148,163,184,.14)}} .cv-verdict.hero .cv-trust .r span,.cv-verdict.hero .cv-trust .t{{color:#CBD5E1}}
+.cv-verdict.hero .cv-trust .r b{{color:#FFFFFF}} .cv-verdict.hero .cv-trust .r small{{color:#94A3B8}}
+.cv-card{{position:relative;background:#fff;border-radius:16px;padding:14px 16px 14px 22px;margin:0 0 12px;box-shadow:var(--plane);overflow:hidden}}
+.cv-card::before{{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--acc)}}
+.cv-card .k{{font:700 11.5px/1.2 Inter,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#64748B}}
+.cv-card .row{{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 0 2px}}
+.cv-card .n{{font-family:Sora,Inter,sans-serif;font-size:clamp(24px,2.2vw,30px);font-weight:720;letter-spacing:-.03em;
+  font-variant-numeric:tabular-nums;color:var(--acc);white-space:nowrap}}
+.cv-card .d{{font-size:12.5px;color:#64748B;line-height:1.45}}
+.cv-card svg{{flex:none}}
+.cv-kpi .v{{font-size:32px!important;font-variant-numeric:tabular-nums}}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.cv-kpi.sev-ok){{box-shadow:var(--plane),inset 0 4px 0 #10B981!important}}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.cv-kpi.sev-watch){{box-shadow:var(--plane),inset 0 4px 0 #F59E0B!important}}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.cv-kpi.sev-alert){{box-shadow:var(--plane),inset 0 4px 0 #EF4444!important}}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.cv-kpi.sev-unknown){{box-shadow:var(--plane),inset 0 4px 0 #2563EB!important}}
+.cv-count{{font-variant-numeric:tabular-nums}}
 </style>
 """
 
@@ -157,6 +192,23 @@ def fmt_money(value, currency: str = "AED") -> str:
         return "Unknown"
     value = Decimal(str(value))
     return f"{'−' if value < 0 else ''}{currency} {abs(value):,.0f}"
+
+
+def count(value, cur: str = "AED", sign: bool = False) -> str:
+    """A money figure that counts up once when it first appears (the final text is in the HTML, so nothing
+    depends on the animation)."""
+    from ..verdict import aed
+    if value is None:
+        return esc(aed(None, cur))
+    return (f'<span class="cv-count" data-v="{float(value):.0f}" data-c="{esc(cur)}" data-s="{1 if sign else 0}">'
+            f'{esc(aed(value, cur, sign=sign))}</span>')
+
+
+def gauge(pct: float, color: str, w: int = 92, h: int = 10) -> str:
+    """Thin horizontal progress gauge (0–100%)."""
+    on = max(0.0, min(100.0, pct)) / 100 * w
+    return (f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" aria-hidden="true"><rect width="{w}" height="{h}" rx="{h/2}" fill="#E2E8F0"/>'
+            f'<rect width="{on:.1f}" height="{h}" rx="{h/2}" fill="{color}"/></svg>')
 
 
 def kpi_value(kpi) -> str:

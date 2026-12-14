@@ -186,124 +186,6 @@ const fmt = v => Math.round(v).toLocaleString('en-GB');
 const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 """
 
-CASH = r"""
-const D = __DATA__;
-const S = stage({fov:36, bloom:.7});
-const {scene, camera, label} = S;
-const n = D.days.length, gap = .78, x0 = -(n-1)*gap/2;
-const all = D.days.map(d=>d.balance).concat(D.compare ? D.compare.map(d=>d.balance) : []);
-const top = Math.max(...all, D.buffer ?? 0, 1), bottom = Math.min(0, ...all);
-const H = 10, Y = v => (v - bottom) / (top - bottom) * H;
-floorDisc(scene, 26);
-
-// Columns: clear-coated glass-metal with glowing caps.
-const cols = [], hits = [];
-const geo = new RoundedBoxGeometry(.5, 1, .5, 3, .06);
-D.days.forEach((d, i) => {
-  const below = D.buffer !== null && d.balance < D.buffer;
-  const c = below ? COPPER : TEAL;
-  const mat = new THREE.MeshPhysicalMaterial({color:c.clone().multiplyScalar(.55), metalness:.55, roughness:.18,
-    clearcoat:1, clearcoatRoughness:.12, emissive:c, emissiveIntensity: below ? .22 : .08, transmission:0});
-  const m = new THREE.Mesh(geo, mat); m.position.x = x0 + i*gap; m.scale.y = .001;
-  m.userData = {tip:true, h:Math.max(.05, Y(d.balance)), d, below};
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(.52, .04, .52), new THREE.MeshBasicMaterial({color:c.clone().multiplyScalar(below?2.2:1.8)}));
-  m.userData.cap = cap; scene.add(m); scene.add(cap); cols.push(m); hits.push(m);
-});
-if (D.buffer !== null) {
-  // Shimmering buffer plane (shader): copper scan lines drifting across a translucent sheet.
-  const w = n*gap + 2.4;
-  const mat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, side:THREE.DoubleSide,
-    uniforms:{t:{value:0}, c:{value:COPPER}},
-    vertexShader:'varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader:`uniform float t; uniform vec3 c; varying vec2 v;
-      void main(){ float edge = smoothstep(.0,.04,v.y)*smoothstep(1.,.96,v.y)*smoothstep(0.,.02,v.x)*smoothstep(1.,.98,v.x);
-        float lines = .5+.5*sin((v.x*60.-t*2.2));
-        float a = (.07 + .10*pow(lines,6.)) * edge; gl_FragColor = vec4(c*1.4, a); }`});
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, 4.2), mat); plane.rotation.x = -Math.PI/2; plane.position.y = Y(D.buffer);
-  scene.add(plane); S.bufferMat = mat;
-  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(w, 4.2)),
-    new THREE.LineBasicMaterial({color:COPPER.clone().multiplyScalar(1.6)}));
-  edge.rotation.x = -Math.PI/2; edge.position.y = Y(D.buffer); scene.add(edge);
-  label(`Your buffer ${D.currency} ${fmt(D.buffer)}`, 'big', new THREE.Vector3(x0 + n*gap + 1.6, Y(D.buffer) + .3, 0));
-}
-
-// Balance ribbon: a glowing tube through the column tops (scenario as a copper tube).
-function ribbon(series, color, radius) {
-  const pts = series.map((d, i) => new THREE.Vector3(x0 + i*gap, Y(d.balance) + .12, 0));
-  const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', .2);
-  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, n*8, radius, 8, false),
-    new THREE.MeshBasicMaterial({color: color.clone().multiplyScalar(1.7), transparent:true, opacity:.95}));
-  tube.userData.total = tube.geometry.index.count; tube.geometry.setDrawRange(0, 0); scene.add(tube); return tube;
-}
-const base = ribbon(D.days, TEAL, .045);
-const scen = D.compare ? ribbon(D.compare, COPPER, .05) : null;
-if (D.compare) {
-  // Ghost columns where the tested decision changes the balance.
-  D.compare.forEach((d, i) => {
-    if (Math.abs(d.balance - D.days[i].balance) < 1) return;
-    const g = new THREE.Mesh(new THREE.BoxGeometry(.56, Math.max(.05, Y(d.balance)), .56),
-      new THREE.MeshBasicMaterial({color:COPPER, wireframe:true, transparent:true, opacity:.35}));
-    g.position.set(x0 + i*gap, Y(d.balance)/2, 0); scene.add(g);
-  });
-}
-
-// Money flows: teal motes rise into columns (money in), copper motes fall out (money out).
-const flows = [];
-D.days.forEach((d, i) => {
-  d.ins.forEach(a => flows.push({i, a, dir: 1})); d.outs.forEach(a => flows.push({i, a, dir:-1}));
-});
-const per = 26, count = flows.length * per;
-const pos = new Float32Array(count*3), col = new Float32Array(count*3), seed = new Float32Array(count);
-flows.forEach((f, k) => { for (let j = 0; j < per; j++) { const q = k*per + j; seed[q] = Math.random();
-  const c = f.dir > 0 ? TEAL : COPPER; col.set([c.r*1.6, c.g*1.6, c.b*1.6], q*3); } });
-const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-pg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-const motes = new THREE.Points(pg, new THREE.PointsMaterial({size:.16, map:dotTexture(), vertexColors:true, transparent:true,
-  depthWrite:false, blending:THREE.NormalBlending, sizeAttenuation:true}));
-scene.add(motes);
-
-// Labels: dates every 5 days, lowest point.
-D.days.forEach((d, i) => { if (i % 5 === 0 || i === n-1) label(d.short, '', new THREE.Vector3(x0 + i*gap, -.15, .9)); });
-const lowI = D.days.reduce((b, d, i) => d.balance < D.days[b].balance ? i : b, 0);
-label(`Lowest ${D.currency} ${fmt(D.days[lowI].balance)} · ${D.days[lowI].short}`, D.days[lowI].balance < (D.buffer ?? -Infinity) ? 'big' : 'teal',
-  new THREE.Vector3(x0 + lowI*gap, Y(D.days[lowI].balance) + 1.1, 0));
-
-S.picker(hits, u => {
-  const d = u.d; const s = D.compare ? D.compare[D.days.indexOf(d)] : null;
-  return `<b>${esc(d.label)}</b><br>Balance ${D.currency} ${fmt(d.balance)}` +
-    (s && Math.abs(s.balance-d.balance) >= 1 ? `<br><span class="cu">With tested decision ${D.currency} ${fmt(s.balance)}</span>` : '') +
-    (u.below ? '<br><span class="cu">Below your buffer</span>' : '') +
-    (d.events.length ? '<br>' + d.events.slice(0, 6).map(esc).join('<br>') : '');
-});
-
-const R = Math.max(24, n*gap*1.3);
-camera.position.set(-R*.5, H*1.1, R*1.0); S.orbit.target.set(0, H*.32, 0);
-const ease = t => 1 - Math.pow(1 - t, 3);
-S.loop(t => {
-  const k = reduced ? 1 : Math.min(1, t / 1.8);
-  cols.forEach((c, i) => {
-    const e = ease(Math.min(1, Math.max(0, k*1.7 - i/n*.7)));
-    c.scale.y = Math.max(.001, c.userData.h * e); c.position.y = c.scale.y/2;
-    c.userData.cap.position.set(c.position.x, c.scale.y + .02, 0);
-    if (c.userData.below && !reduced) c.material.emissiveIntensity = .18 + .12*Math.sin(t*3 + i*.3);
-  });
-  const f = reduced ? 1 : ease(Math.min(1, Math.max(0, (t-.6)/1.6)));
-  [base, scen].forEach(tb => { if (tb) tb.geometry.setDrawRange(0, Math.floor(f * tb.userData.total / 6) * 6); });
-  if (S.bufferMat) S.bufferMat.uniforms.t.value = t;
-  const p = motes.geometry.attributes.position.array;
-  flows.forEach((f, k) => {
-    const x = x0 + f.i*gap, h = cols[f.i].scale.y, span = 2.2 + Math.min(3, f.a / top * 12);
-    for (let j = 0; j < per; j++) {
-      const q = k*per + j, s = seed[q], ph = ((reduced ? s : t*.35 + s) % 1);
-      const ang = s*6.283 + t*.8, rad = .18 + .25*(1-ph);
-      const y = f.dir > 0 ? h + span*(1-ph) : h - Math.min(h, span)*ph;
-      p.set([x + Math.cos(ang)*rad, Math.max(.05, y), Math.sin(ang)*rad + (f.dir>0 ? .0 : .0)], q*3);
-    }
-  });
-  motes.geometry.attributes.position.needsUpdate = true;
-});
-"""
-
 CROWN = r"""
 const D = __DATA__;
 const S = stage({fov:40, bloom:.75, fog:[24,60]});
@@ -602,13 +484,6 @@ def _days(fc) -> list[dict]:
              "outs": [float(-e.amount) for e in d.events if e.amount < 0],
              "events": [f"{e.label} {'+' if e.amount > 0 else '−'}{abs(e.amount):,.0f} · row {e.row}" for e in d.events]}
             for d in fc.days]
-
-
-def cash_sculpture(fc, compare=None, height: int = 520):
-    data = {"days": _days(fc), "buffer": None if fc.buffer is None else float(fc.buffer), "currency": fc.currency,
-            "compare": [{"balance": float(d.balance)} for d in compare.days] if compare is not None else None}
-    extra = "<br><span><i style=\"background:none;border:1px solid #D97706\"></i>tested decision</span>" if compare is not None else ""
-    components.html(_html(CASH, data, LEGEND.replace("__EXTRA__", extra)), height=height)
 
 
 def margin_crown(rows: list[dict], floor: float, overall, height: int = 500):

@@ -1,7 +1,7 @@
 [theme]
 base = "light"
 primaryColor = "#1D4ED8"
-backgroundColor = "#F6F7F9"
+backgroundColor = "#EEF2F6"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#0F172A"
 font = "Inter, 'IBM Plex Sans Arabic', sans-serif"

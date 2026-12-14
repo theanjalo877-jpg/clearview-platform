@@ -10,9 +10,9 @@ from .. import briefing, services
 from ..cashdesk import SCENARIO_KINDS, Scenario, run_scenario
 from ..desk import build
 from . import state
-from .theme import aging, arc, esc, fmt_money, kpi_value, ring, spark, table, tag
+from .theme import aging, arc, count, esc, fmt_money, gauge, kpi_value, ring, spark, table, tag
 from .visuals import CONFIG, forecast_chart
-from .webgl import cash_sculpture
+from . import sculpture
 from ..kpi import CYCLES
 from ..verdict import aed
 
@@ -78,7 +78,7 @@ def micro(k, desk) -> str:
 def kpi_card(k, desk=None):
     with st.container(border=True):
         graphic = micro(k, desk) if desk is not None else ""
-        st.markdown(f'<div class="cv-kpi">{tag(k.severity)}<div class="t" style="margin-top:8px">{esc(k.title)}</div>'
+        st.markdown(f'<div class="cv-kpi sev-{esc(k.severity)}">{tag(k.severity)}<div class="t" style="margin-top:8px">{esc(k.title)}</div>'
                     f'<div class="row"><div class="v">{esc(kpi_value(k))}</div>{graphic}</div><div class="h">{esc(k.headline)}</div>'
                     f'<div class="p">{esc(k.period)}</div></div>', unsafe_allow_html=True)
         with st.expander("Show calculation & source rows"):
@@ -159,11 +159,11 @@ def render(user: dict, ws: dict, role: str):
         compare_fc = compare.test if compare is not None else None
         tab_3d, tab_chart = st.tabs(["3D cash sculpture", "Chart"])
         with tab_3d:
-            cash_sculpture(fc, compare_fc)
-            st.caption("Each glass column is one day's closing balance; the glowing ribbon traces the balance, motes rising are "
-                       "money in, motes falling are money out, and the shimmering copper sheet is your buffer. "
-                       + ("The copper ribbon and wireframes show the tested decision. " if compare_fc else "")
-                       + "Same numbers as the chart.")
+            sculpture.render(fc, compare_fc)
+            st.caption("Each bar is one day's closing balance: emerald at or above your buffer, cyan on a big money-in day, "
+                       "amber below the buffer, crimson below zero. The dashed amber line is your buffer floor. "
+                       + ("White outlines show the tested decision. " if compare_fc else "")
+                       + "Drag to orbit, scroll to zoom. Same numbers as the chart.")
         with tab_chart:
             st.plotly_chart(forecast_chart(fc, compare_fc, ws["frozen_json"]), width="stretch",
                             config={**CONFIG, "scrollZoom": True}, theme=None)
@@ -277,20 +277,30 @@ def executive_split(ws: dict, desk, data: dict) -> None:
     with left:
         bridge.render(desk, data, scenario)
     with right:
+        fc = desk.forecast
+        buf = float(v.buffer) if v is not None and v.buffer else None
+        bank_svg = gauge(min(100, float(desk.opening) / buf * 100), "#1D4ED8") if desk.opening is not None and buf else ""
+        wait_svg = (gauge(float(v.awaiting) / float(v.awaiting + desk.opening) * 100, "#6D28D9")
+                    if v and v.awaiting and desk.opening is not None and v.awaiting + desk.opening > 0 else "")
+        low_svg = spark([float(d.balance) for d in fc.days], buf, w=96, h=36) if fc is not None else ""
+        pay_svg = (gauge(min(100, float(v.payroll) / float(desk.opening) * 100), "#D97706")
+                   if v and v.payroll and desk.opening is not None and desk.opening > 0 else "")
+        low_acc = ("#DC2626" if v and v.low is not None and v.low < 0 else "#D97706" if v and v.below_buffer else "#047857")
         cards = [
-            ("Bank balance today", aed(desk.opening, cur) if desk.opening is not None else "Not entered", "co",
-             "Entered by you" if desk.opening is not None else "ClearView never assumes one"),
-            ("Awaiting settlement", aed(v.awaiting, cur) if v and v.awaiting else "—", "vi",
-             (v.awaiting_note if v and v.awaiting else "No pending amounts confirmed")),
-            ("Lowest forecast balance", aed(v.low, cur) if v and v.low is not None else "—",
-             "cr" if v and v.low is not None and v.low < 0 else "am" if v and v.below_buffer else "em",
-             (f"{v.low_day:%a %d %b} · {desk.forecast.horizon}-day window" if v and v.low_day else "Needs a bank balance and dated rows")),
-            ("Upcoming payroll", aed(v.payroll, cur) if v and v.payroll else "—", "am",
-             v.payroll_source if v and v.payroll else "No payroll rows yet"),
+            ("Bank balance today", count(desk.opening, cur) if desk.opening is not None else "Not entered", "#1D4ED8",
+             "Entered by you" + (" · vs buffer" if bank_svg else "") if desk.opening is not None else "ClearView never assumes one",
+             bank_svg),
+            ("Awaiting settlement", count(v.awaiting, cur) if v and v.awaiting else "—", "#6D28D9",
+             (v.awaiting_note if v and v.awaiting else "No pending amounts confirmed"), wait_svg),
+            ("Lowest forecast balance", count(v.low, cur) if v and v.low is not None else "—", low_acc,
+             (f"{v.low_day:%a %d %b} · {desk.forecast.horizon}-day window" if v and v.low_day else "Needs a bank balance and dated rows"),
+             low_svg),
+            ("Upcoming payroll", count(v.payroll, cur) if v and v.payroll else "—", "#D97706",
+             (v.payroll_source if v and v.payroll else "No payroll rows yet") + (" · share of bank balance" if pay_svg else ""), pay_svg),
         ]
-        html = "".join(f'<div class="cv-verdict" style="padding:12px 16px;margin:0 0 10px"><div class="k">{esc(t)}</div>'
-                       f'<div class="cv-num {c}" style="font-size:24px;font-weight:700;margin:2px 0">{esc(n)}</div>'
-                       f'<div style="font-size:12.5px;color:#64748B">{esc(d)}</div></div>' for t, n, c, d in cards)
+        html = "".join(f'<div class="cv-card" style="--acc:{c}"><div class="k">{esc(t)}</div>'
+                       f'<div class="row"><div class="n">{n}</div>{g}</div><div class="d">{esc(d)}</div></div>'
+                       for t, n, c, d, g in cards)
         st.markdown(f'<div class="cv-exec">{html}</div>', unsafe_allow_html=True)
 
 

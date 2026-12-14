@@ -4,7 +4,7 @@ from __future__ import annotations
 import streamlit as st
 
 from ..verdict import aed
-from .theme import esc
+from .theme import count, esc
 
 STEPS = (("Step 1: Drop Your Excel", "Any Zoho, QuickBooks, Sage or Tally export"),
          ("Step 2: Set Cash & Payment Cycle", "Today's bank balance and how customers pay"),
@@ -58,10 +58,10 @@ def verdict_card(v) -> None:
     if v is None:
         return
     profit_cls = "cr" if v.profit is not None and v.profit < 0 else "em"
-    profit = aed(v.profit, sign=True) if v.profit is not None else "Not yet known"
+    profit = count(v.profit, sign=True) if v.profit is not None else "Not yet known"
     profit_d = (f"{esc(v.profit_status)} · {v.margin_pct}% margin on {esc(aed(v.revenue))} revenue" if v.revenue and v.margin_pct is not None
                 else esc(v.profit_source or "Add a P&L or job-costing sheet"))
-    awaiting = aed(v.awaiting) if v.awaiting else "—"
+    awaiting = count(v.awaiting) if v.awaiting else "—"
     if v.awaiting:
         timing_d = f"Awaiting {esc(v.awaiting_note)}" + (" · dates from your file" if v.awaiting_dated else
                                                          " · timing is a cycle assumption (see below)")
@@ -70,9 +70,9 @@ def verdict_card(v) -> None:
     if v.buffer is not None:
         timing_d += f" · keep a {esc(aed(v.buffer))} buffer" + (" for upcoming payroll" if v.payroll else "")
     st.markdown(
-        f'<div class="cv-verdict {esc(v.tone)}" data-testid="cv-verdict"><div class="k">Executive verdict</div>'
+        f'<div class="cv-verdict hero {esc(v.tone)}" data-testid="cv-verdict"><div class="k">Executive verdict</div>'
         f'<h3>{esc(v.headline)}</h3><div class="pair">'
-        f'<div class="cell"><div class="l">{esc(v.profit_label)}</div><div class="n {profit_cls}">{esc(profit)}</div>'
+        f'<div class="cell"><div class="l">{esc(v.profit_label)}</div><div class="n {profit_cls}">{profit}</div>'
         f'<div class="d">{profit_d}</div></div>'
-        f'<div class="cell"><div class="l">Cash timing</div><div class="n vi">{esc(awaiting)}</div><div class="d">{timing_d}</div></div>'
+        f'<div class="cell"><div class="l">Cash timing</div><div class="n vi">{awaiting}</div><div class="d">{timing_d}</div></div>'
         f'</div><div class="line">{esc(v.summary)}</div>{trust_panel(v)}</div>', unsafe_allow_html=True)

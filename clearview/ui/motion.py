@@ -19,9 +19,9 @@ ENGINE = r"""
   const css = D.createElement('style');
   css.id = 'cv-motion-css';
   css.textContent = `
-  body{background:#F6F7F9}
+  body{background:#EEF2F6}
   .stApp{background:transparent!important}
-  #cv-depth{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:#F6F7F9}
+  #cv-depth{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:#EEF2F6}
   #cv-depth i{position:absolute;display:block;will-change:transform}
   #cv-depth .glow{inset:-20%;background:
      radial-gradient(900px 520px at 82% 8%,rgba(var(--cv-tint),.10),transparent 60%),
@@ -36,29 +36,28 @@ ENGINE = r"""
   .cv-m{transform-origin:50% 0%;backface-visibility:hidden}
   .cv-m.cv-stage{border-radius:18px;overflow:hidden;transform-origin:50% 50%}
   .stElementContainer:has(> iframe[height="0"]){display:none!important}
-  .stMainBlockContainer{padding-bottom:48px!important}
+  .stMainBlockContainer{padding-bottom:140px!important}
   :root{--cv-tint:29,78,216}
   #cv-depth .glow{transition:background 1.2s ease}
-  /* The dock gets its own rail: the app's scrolling area ends above it, so it never sits on top of content. */
-  html.cv-has-dock{--cv-rail:calc(68px + env(safe-area-inset-bottom))}
-  html.cv-has-dock .stApp [data-testid="stAppViewContainer"]{bottom:var(--cv-rail)!important;height:auto!important}
-  html.cv-has-dock [data-testid="stAppViewContainer"] > div,html.cv-has-dock [data-testid="stAppViewContainer"] [data-testid="stMain"]{height:100%!important;max-height:100%!important}
-  #cv-anloris{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:calc(11px + env(safe-area-inset-bottom));z-index:999990;
-     display:flex;align-items:center;gap:4px;padding:6px;border-radius:999px;background:rgba(255,255,255,.86);
-     -webkit-backdrop-filter:saturate(1.4) blur(18px);backdrop-filter:saturate(1.4) blur(18px);
-     box-shadow:0 1px 2px rgba(15,23,42,.06),0 12px 32px -8px rgba(15,23,42,.18);font:600 13px/1 Inter,-apple-system,"Segoe UI",sans-serif;
-     color:#0F172A;transform:translateY(0);animation:cvDockIn .6s cubic-bezier(.2,.8,.2,1) both}
-  #cv-anloris .brand{padding:0 10px 0 8px;letter-spacing:.18em;font-size:11px;color:#475569}
-  #cv-anloris a{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:999px;color:#0F172A;
-     text-decoration:none;transition:background .2s,transform .2s,color .2s;white-space:nowrap}
-  #cv-anloris a:hover,#cv-anloris a:focus-visible{background:rgba(var(--cv-tint),.09);color:rgb(var(--cv-tint));transform:translateY(-1px);outline:none}
-  #cv-anloris a svg{width:16px;height:16px;flex:none}
-  #cv-anloris .short{display:none}
-  #cv-anloris a.wa svg{color:#047857}
-  #cv-anloris a[aria-disabled=true]{opacity:.45;pointer-events:none}
+  /* ANLORIS dock: a vertical icon pill at bottom 76px / right 20px, clear of Streamlit Cloud's "Manage app" button
+     (bottom-right, ~16px) and, at desktop widths, in the gutter beside the content column. */
+  #cv-anloris{position:fixed;right:max(20px,env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));z-index:999990;
+     display:flex;flex-direction:column;align-items:center;gap:6px;padding:7px;border-radius:999px;
+     background:linear-gradient(180deg,#0F172A,#131C31);box-shadow:0 0 0 1px rgba(148,163,184,.22),0 18px 40px -12px rgba(2,6,23,.55);
+     font:600 12.5px/1 Inter,-apple-system,"Segoe UI",sans-serif;animation:cvDockIn .6s cubic-bezier(.2,.8,.2,1) both;transition:opacity .3s}
+  #cv-anloris .brand{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font:800 15px/1 Sora,Inter,sans-serif;color:#0F172A;
+     background:conic-gradient(from 200deg,#34D399,#FBBF24,#38BDF8,#34D399);box-shadow:0 0 18px -4px #34D399}
+  #cv-anloris a{position:relative;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#E2E8F0;text-decoration:none;
+     background:rgba(255,255,255,.06);transition:background .2s,transform .2s,color .2s}
+  #cv-anloris a:hover,#cv-anloris a:focus-visible{background:rgba(52,211,153,.18);color:#fff;transform:scale(1.08);outline:none}
+  #cv-anloris a svg{width:18px;height:18px}
+  #cv-anloris a.wa svg{color:#34D399} #cv-anloris a.mail svg{color:#7DD3FC} #cv-anloris a.suite svg{color:#FBBF24}
+  #cv-anloris .lab{position:absolute;right:48px;top:50%;transform:translate(6px,-50%);opacity:0;pointer-events:none;white-space:nowrap;
+     padding:8px 11px;border-radius:10px;background:#0F172A;color:#F8FAFC;box-shadow:0 10px 24px -8px rgba(2,6,23,.6);transition:opacity .18s,transform .18s}
+  #cv-anloris a:hover .lab,#cv-anloris a:focus-visible .lab{opacity:1;transform:translate(0,-50%)}
+  #cv-anloris.dim{opacity:.35} #cv-anloris.dim:hover{opacity:1}
   @keyframes cvDockIn{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}
-  @media (max-width:760px){html.cv-has-dock{--cv-rail:calc(62px + env(safe-area-inset-bottom))}#cv-anloris{left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));justify-content:space-between}
-     #cv-anloris .brand{display:none}#cv-anloris a{padding:0 10px;font-size:12px}#cv-anloris .long{display:none}#cv-anloris .short{display:inline}}
+  @media (max-width:760px){#cv-anloris{right:12px;padding:5px;gap:4px}#cv-anloris .brand,#cv-anloris a{width:34px;height:34px}}
   @media (prefers-reduced-motion: reduce){#cv-anloris{animation:none}}
   @media (prefers-reduced-motion: reduce){#cv-depth i{transform:none!important}}`;
   D.head.appendChild(css);
@@ -77,16 +76,15 @@ ENGINE = r"""
     suite: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>'};
   const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const links = [];
-  if (CFG.whatsapp) links.push(`<a class="wa" href="https://wa.me/${esc(CFG.whatsapp)}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Direct Concierge">${ico.wa}<span>WhatsApp<span class="long"> Concierge</span></span></a>`);
-  if (CFG.email) links.push(`<a class="mail" href="mailto:${esc(CFG.email)}" aria-label="Email Advisor">${ico.mail}<span>Email<span class="long"> Advisor</span></span></a>`);
-  if (CFG.portfolio) links.push(`<a class="suite" href="${esc(CFG.portfolio)}" target="_blank" rel="noopener noreferrer" aria-label="Explore ATW. STUDIO and ANLORIS Suite">${ico.suite}<span class="long">Explore ATW. STUDIO &amp; ANLORIS Suite</span><span class="short">Suite</span></a>`);
+  if (CFG.whatsapp) links.push(`<a class="wa" href="https://wa.me/${esc(CFG.whatsapp)}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Direct Concierge">${ico.wa}<span class="lab">WhatsApp Direct Concierge</span></a>`);
+  if (CFG.email) links.push(`<a class="mail" href="mailto:${esc(CFG.email)}" aria-label="Email Advisor">${ico.mail}<span class="lab">Email Advisor</span></a>`);
+  if (CFG.portfolio) links.push(`<a class="suite" href="${esc(CFG.portfolio)}" target="_blank" rel="noopener noreferrer" aria-label="Explore ATW. STUDIO and ANLORIS Suite">${ico.suite}<span class="lab">Explore ATW. STUDIO &amp; ANLORIS Suite</span></a>`);
   if (links.length) {
     const dock = D.createElement('nav');
     dock.id = 'cv-anloris';
     dock.setAttribute('aria-label', 'ANLORIS concierge');
-    dock.innerHTML = '<span class="brand">ANLORIS</span>' + links.join('');
+    dock.innerHTML = '<span class="brand" title="ANLORIS" aria-hidden="true">A</span>' + links.join('');
     D.body.appendChild(dock);
-    D.documentElement.classList.add('cv-has-dock');
   }
   // Ambient accent: a subtle tint that shifts when a new workspace or dataset loads.
   function tint(rgb) { if (rgb) D.documentElement.style.setProperty('--cv-tint', rgb); }
@@ -131,7 +129,26 @@ ENGINE = r"""
     Object.assign(frame.style, {position:'sticky', top:'64px', borderRadius:'18px', height: h + 'px', maxHeight: h + 'px'});
     box.dataset.cvPin = '1';
   }
+  // Money figures count up once when they first appear (final text is already in the HTML).
+  function countUp() {
+    D.querySelectorAll('.cv-count:not([data-cv-done])').forEach(el => {
+      el.dataset.cvDone = '1';
+      if (reduce) return;
+      const v = +el.dataset.v, cur = el.dataset.c || 'AED', plus = el.dataset.s === '1', final = el.textContent, t0 = performance.now();
+      const fmt = x => (x < 0 ? '−' : plus && x > 0 ? '+' : '') + cur + ' ' + Math.round(Math.abs(x)).toLocaleString('en-US');
+      (function step(now) { const k = Math.min(1, (now - t0) / 1100), e = 1 - Math.pow(1 - k, 4);
+        el.textContent = k < 1 ? fmt(v * e) : final; if (k < 1) W.requestAnimationFrame(step); })(t0);
+    });
+  }
+  // Where the dock has no free gutter (narrow screens), it dims while content passes under it.
+  function dockGuard() {
+    const dock = D.getElementById('cv-anloris'), box = D.querySelector('[data-testid="stMainBlockContainer"]');
+    if (!dock || !box) return;
+    const d = dock.getBoundingClientRect(), b = box.getBoundingClientRect(), pad = parseFloat(getComputedStyle(box).paddingRight) || 0;
+    dock.classList.toggle('dim', d.left < b.right - pad);
+  }
   function rescan() {
+    countUp(); dockGuard();
     const root = D.querySelector('[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"]');
     scroller = D.querySelector('[data-testid="stMain"]') || D.scrollingElement;
     const before = new Set(items.map(i => i.el));
@@ -154,6 +171,7 @@ ENGINE = r"""
     const st = scroller ? scroller.scrollTop : 0;
     const total = scroller ? Math.max(1, scroller.scrollHeight - scroller.clientHeight) : 1;
     const p = Math.min(1, st / total);
+    dockGuard();
     if (!reduce) {
       glow.style.transform = `translate3d(${mx * -14}px, ${-st * .04 + my * -10}px, 0) scale(${1 + p * .14})`;
       far.style.transform = `translate3d(${mx * -6}px, ${-st * .08}px, 0)`;

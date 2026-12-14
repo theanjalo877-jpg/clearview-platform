@@ -13,7 +13,7 @@ import pytest
 
 from clearview import autoimport, samples
 from clearview.desk import build
-from clearview.ui import bridge, motion, theme, webgl
+from clearview.ui import bridge, motion, sculpture, theme, webgl
 from conftest import TODAY
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,9 +100,9 @@ def test_bridge_page_is_self_contained():
 
 def test_semantic_palette():
     assert (theme.ALABASTER, theme.COBALT, theme.EMERALD, theme.VIOLET, theme.AMBER, theme.CRIMSON) == (
-        "#F6F7F9", "#1D4ED8", "#047857", "#6D28D9", "#D97706", "#DC2626")
+        "#EEF2F6", "#1D4ED8", "#047857", "#6D28D9", "#D97706", "#DC2626")
     cfg = (ROOT / ".streamlit" / "config.toml").read_text()
-    assert 'backgroundColor = "#F6F7F9"' in cfg
+    assert 'backgroundColor = "#EEF2F6"' in cfg
     for hexcode in ("#1D4ED8", "#047857", "#6D28D9", "#D97706", "#DC2626"):
         assert hexcode in bridge.SCRIPT
 
@@ -157,3 +157,55 @@ def test_no_gridlines_anywhere():
     from clearview.ui import visuals
     assert visuals.AXIS["showgrid"] is False
     assert "gridcolor" not in Path(visuals.__file__).read_text()
+
+
+# ---- 3D cash sculpture: vivid at default view, colour decided in Python ---------------------------
+
+def test_sculpture_day_colours_follow_the_rules():
+    c = sculpture.classify
+    assert c(-1, 50_000, 10_000, 50_000) == "deficit"            # below zero beats everything
+    assert c(5_000, 50_000, 10_000, 50_000) == "below"           # below buffer beats a surge
+    assert c(20_000, 50_000, 10_000, 50_000) == "surge"
+    assert c(20_000, 1_000, 10_000, 50_000) == "healthy"         # small money-in is not a surge
+    assert c(20_000, 0, None, 0) == "healthy"
+    assert sculpture.COLORS == {"healthy": "#10B981", "surge": "#38BDF8", "below": "#F59E0B", "deficit": "#EF4444"}
+    assert sculpture.CAPS["healthy"] == "#34D399"
+
+
+def test_sculpture_data_matches_the_forecast():
+    desk, _ = clinic_desk(opening=20_000)
+    fc = desk.forecast
+    d = sculpture.sculpture_data(fc)
+    assert [x["balance"] for x in d["days"]] == [float(x.balance) for x in fc.days]
+    assert d["days"][d["low"]]["balance"] == float(fc.low.balance)
+    for x in d["days"]:
+        expect = ("deficit" if x["balance"] < 0 else "below" if x["balance"] < float(fc.buffer) else None)
+        if expect:
+            assert x["cat"] == expect
+    assert any(x["cat"] == "deficit" for x in d["days"])
+    if d["peak"] is not None:
+        assert d["days"][d["peak"]]["inflow"] == max(x["inflow"] for x in d["days"])
+    healthy = sculpture.sculpture_data(clinic_desk(opening=5_000_000)[0].forecast)
+    assert {x["cat"] for x in healthy["days"]} <= {"healthy", "surge"}
+
+
+def test_sculpture_stage_is_dark_vivid_and_self_contained():
+    page = sculpture.SCRIPT
+    assert "#0B1120" in page and "#131C31" in page                  # midnight-slate studio canvas
+    assert "NoToneMapping" in page and "emissive" in page            # colours are not washed out by tone mapping
+    for banned in ("fetch(", "XMLHttpRequest", "document.cookie", "http://", "https://", "WebSocket"):
+        assert banned not in page
+    for word in ("Lowest cash", "Peak inflow", "Buffer floor line", "devicePixelRatio", "OrbitControls"):
+        assert word in page
+    assert not hasattr(webgl, "cash_sculpture") and "CASH = " not in Path(webgl.__file__).read_text()
+
+
+def test_dock_sits_above_streamlits_manage_app_button():
+    css = motion.ENGINE
+    assert "bottom:calc(76px + env(safe-area-inset-bottom))" in css and "right:max(20px" in css
+    assert "cv-has-dock" not in css      # no reserved rail any more: the dock floats in the gutter
+
+
+def test_masthead_has_no_clipart_or_3d_props():
+    page = (ROOT / "masthead.html").read_text()
+    assert "#0F172A" in page and "three.module" not in page and "calculator" not in page.lower()
