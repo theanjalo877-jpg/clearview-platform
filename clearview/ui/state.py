@@ -48,7 +48,7 @@ def remote_configured() -> bool:
 def _resolve() -> Engine:
     """PostgreSQL when it is configured and reachable, otherwise the local SQLite file."""
     url = db.database_url()
-    if db.is_remote(url):
+    if db.is_remote(url) and not db.cooling_down(url):
         try:
             return _engine(url)
         except db.Unavailable:
@@ -280,6 +280,8 @@ def _claim(eng: Engine, wait: float) -> tuple[int, dict] | None:
 
 @guarded
 def enter_sandbox():
+    if signed_in():
+        return
     eng = startup()
     try:
         # A pre-built workspace can be claimed exactly once, never shared.
@@ -325,13 +327,15 @@ def _accounts_engine() -> Engine:
 
 
 def sign_in(email: str, password: str) -> str | None:
+    if len(email) > 254 or len(password) > 1024:
+        return "Email or password is not right."
     if not email.strip() or not password:
         return "Enter your email and password."
     try:
         eng = _accounts_engine()
         with eng.begin() as conn:
             try:
-                user = services.authenticate(conn, email[:254], password[:1024])
+                user = services.authenticate(conn, email, password)
             except services.Denied as exc:
                 return str(exc)
             if user is None:

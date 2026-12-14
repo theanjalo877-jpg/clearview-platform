@@ -211,7 +211,7 @@ def initialise(conn):
 def create(url: str) -> Engine:
     """A new, initialised engine for this URL. Raises if it cannot be reached; never falls back on its own."""
     if is_remote(url):
-        if time.monotonic() < _down_until.get(url, 0):
+        if cooling_down(url):
             raise Unavailable("PostgreSQL was unreachable moments ago; retrying shortly.")
         remote = None
         try:
@@ -246,6 +246,10 @@ def create(url: str) -> Engine:
     with eng.begin() as conn:
         initialise(conn)
     return eng
+
+
+def cooling_down(url: str) -> bool:
+    return time.monotonic() < _down_until.get(url, 0)
 
 
 def mark_down(url: str | None = None) -> None:

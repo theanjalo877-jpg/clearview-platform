@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from calendar import monthrange
 from datetime import date
-from math import expm1, log1p
+from math import expm1, isfinite, log1p
 
 
 def loan_schedule(principal: float, annual_pct: float, months: int, first_due: date):
     """Rows of (due date, instalment, capital, interest, balance after). Equal instalments, last one settles."""
-    if principal <= 0 or months <= 0 or annual_pct < 0:
+    if (not isinstance(months, int) or not 1 <= months <= 1200
+            or not isfinite(principal) or not isfinite(annual_pct)
+            or principal <= 0 or annual_pct < 0 or not isfinite(principal * (annual_pct / 1200))):
         raise ValueError("Principal and term must be positive; the rate cannot be negative.")
     rate = annual_pct / 1200
     payment = principal / months if not rate else principal * rate / -expm1(-months * log1p(rate))

@@ -22,9 +22,9 @@ def parse_amount(value) -> tuple[Decimal | None, str | None, str | None]:
         if isinstance(value, float) and value != value:  # NaN
             return None, None, "blank"
         amount = Decimal(str(value))
-        return (amount, None, None) if amount.is_finite() and abs(amount) < 10**14 else (None, None, "not a number")
+        return (amount, None, None) if amount.is_finite() and amount.copy_abs() < 10**14 else (None, None, "not a number")
     if isinstance(value, Decimal):
-        return (value, None, None) if value.is_finite() else (None, None, "not a number")
+        return (value, None, None) if value.is_finite() and value.copy_abs() < 10**14 else (None, None, "not a number")
     if isinstance(value, (date, datetime)):
         return None, None, "a date, not an amount"
     text = str(value).strip()
@@ -33,6 +33,8 @@ def parse_amount(value) -> tuple[Decimal | None, str | None, str | None]:
     currency = None
     for symbol, code in SYMBOLS.items():
         if symbol in text:
+            if currency or text.count(symbol) != 1:
+                return None, None, "multiple currency symbols"
             currency, text = code, text.replace(symbol, "")
     match = re.match(rf"^\s*({_CUR})\s*(.*)$", text, re.I) or re.match(rf"^(.*?)\s*({_CUR})\s*$", text, re.I)
     if match:
@@ -42,6 +44,8 @@ def parse_amount(value) -> tuple[Decimal | None, str | None, str | None]:
             return None, None, "two currencies in one cell"
         currency = code.upper()
     text = text.replace(" ", "").replace("\u00a0", "")
+    if "_" in text or (text.startswith("(") and ("-" in text or "+" in text)):
+        return None, currency, "ambiguous amount"
     problem = _separator_problem(text)
     if problem:
         return None, currency, f"{problem} ('{str(value).strip()[:24]}')"
@@ -55,7 +59,7 @@ def parse_amount(value) -> tuple[Decimal | None, str | None, str | None]:
         amount = Decimal(text)
     except InvalidOperation:
         return None, currency, f"not a number ('{str(value).strip()[:24]}')"
-    if not amount.is_finite() or abs(amount) >= 10**14:
+    if not amount.is_finite() or amount.copy_abs() >= 10**14:
         return None, currency, "not a number"
     return (-amount if negative else amount), currency, None
 
@@ -71,8 +75,7 @@ def _separator_problem(text: str) -> str | None:
         return None
     if "." in body and body.rfind(",") > body.rfind("."):
         return "a comma is used as the decimal mark"
-    groups = body.split(".")[0].split(",")
-    if not (len(groups[-1]) == 3 and all(g.isdigit() for g in groups) and all(1 <= len(g) <= 3 for g in groups)):
+    if not re.fullmatch(r"(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})", body.split(".")[0]):
         return "commas are not in thousands positions (decimal comma?)"
     return None
 
@@ -89,7 +92,7 @@ def parse_percent(value) -> tuple[Decimal | None, str | None]:
         amount, problem = parse_number(value.strip()[:-1])
         return amount, problem
     amount, problem = parse_number(value)
-    if amount is not None and abs(amount) <= 1 and isinstance(value, float):
+    if amount is not None and amount.copy_abs() <= 1 and isinstance(value, float):
         amount = amount * 100  # Excel stores 22% as 0.22
     return amount, problem
 

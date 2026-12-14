@@ -77,6 +77,8 @@ def reports_page(user, ws, role):
         desk, data, _ = load_desk(conn, ws, False)
         runs = services.scenarios(conn, ws["id"])
         signoff = services.last_signoff(conn, ws["id"])
+        if signoff and signoff["payload_json"].get("desk_sha256") != desk.digest():
+            signoff = None
     st.caption(f"Report date uses Asia/Dubai time. Currency {ws['base_currency']}. Each export lists its source file, sheet "
                "and rows, the assumptions and the data limitations.")
     if not services.can(role, "export"):
@@ -101,7 +103,7 @@ def reports_page(user, ws, role):
     a, b, c, d = st.columns(4)
     name = ws["name"]
     stamp = state.today().isoformat()
-    key = [desk.digest(), name, [r["id"] for r in runs], signoff["id"] if signoff else None,
+    key = [state.backend_key(state.engine()), ws["id"], desk.digest(), name, [r["id"] for r in runs], signoff["id"] if signoff else None,
            sorted(n.source() for n in data.values() if n is not None)]
     pdf, xlsx, js, csvzip = _exports(key, desk, name, runs, signoff, data)
     a.download_button("Management PDF", pdf,

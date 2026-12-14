@@ -31,11 +31,13 @@ class Desk:
     actions: list[Action]
     gaps: list[str]
     sources: list[str]
+    evidence: str = ""
 
     def digest(self) -> str:
         """Fingerprint of the numbers on the desk; recorded when the owner signs off."""
         body = {k: (str(v.value) if v.value is not None else None, [(r.get("source"), r.get("row")) for r in v.rows])
                 for k, v in self.kpis.items()}
+        body["evidence"] = self.evidence
         body["as_of"] = self.as_of.isoformat()
         # Thresholds decide which rows are flagged, so changing them must also invalidate a sign-off.
         body["settings"] = {k: str(self.settings.get(k)) for k in sorted(self.settings)}
@@ -141,4 +143,10 @@ def build(datasets: dict[str, Normalized | None], settings: dict | None, opening
         gaps.insert(0, f"Forecast frozen by {frozen.get('frozen_by')} at {frozen.get('frozen_at')}: the frozen line is "
                        "shown for comparison only; the figures on this desk use the current verified data.")
     sources = sorted({n.source() for n in datasets.values() if n is not None})
-    return Desk(as_of, s, kpis, fc, comp, sorted(actions, key=lambda a: a.priority), gaps, sources)
+    # Identical totals can conceal changed counterparties, timing or exclusions.
+    evidence = hashlib.sha256()
+    evidence.update(canonical([opening_on, frozen]).encode())
+    for key, data in sorted(datasets.items()):
+        if data is not None:
+            evidence.update(canonical([key, data.to_json()]).encode())
+    return Desk(as_of, s, kpis, fc, comp, sorted(actions, key=lambda a: a.priority), gaps, sources, evidence.hexdigest())

@@ -67,8 +67,8 @@ class Forecast:
     def fingerprint(self) -> str:
         """Identifies the inputs of this forecast, so a saved scenario is never shown against different data."""
         body = [self.as_of.isoformat(), self.horizon, str(self.opening), str(self.buffer), self.currency,
-                sorted((e.key, e.day.isoformat(), str(e.amount)) for e in self.events),
-                sorted((e.key, e.day.isoformat(), str(e.amount)) for e in self.candidates)]
+                sorted((e.key, e.day.isoformat(), str(e.amount), e.label, e.source) for e in self.events),
+                sorted((e.key, e.day.isoformat(), str(e.amount), e.label, e.source) for e in self.candidates)]
         return hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest()
 
     def totals(self) -> tuple[Decimal, Decimal]:
@@ -234,10 +234,11 @@ def run_scenario(base: Forecast, scenario: Scenario) -> Comparison:
     end = base.days[-1].day
     if scenario.kind == "short_term_loan":
         from .loans import loan_schedule
-        if scenario.amount is None or scenario.amount <= 0 or scenario.months <= 0:
+        if (scenario.amount is None or not Decimal(str(scenario.amount)).is_finite()
+                or not 0 < scenario.amount < 10**14 or scenario.months <= 0):
             raise ValueError("Enter a loan amount and a term.")
-        if scenario.on is None or scenario.on < base.as_of:
-            raise ValueError("Choose a drawdown date on or after the forecast start.")
+        if scenario.on is None or not base.as_of <= scenario.on <= end:
+            raise ValueError("Choose a drawdown date in the forecast window.")
         first = date(scenario.on.year + scenario.on.month // 12, scenario.on.month % 12 + 1, 1)
         first = first.replace(day=min(scenario.on.day, 28))
         added = [Event("loan:drawdown", scenario.on, scenario.amount, "Loan drawdown (scenario)", "scenario", "scenario", 0,

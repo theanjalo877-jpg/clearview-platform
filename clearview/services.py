@@ -52,6 +52,8 @@ def create_user(conn, email: str, name: str, password: str | None, sandbox: bool
         raise ValueError("Enter a valid email address.")
     if conn.execute(select(users.c.id).where(users.c.email == email)).first():
         raise ValueError("An account with that email already exists.")
+    if not sandbox and (not password or len(password) > 1024):
+        raise ValueError("Use a password of 10 to 1024 characters.")
     pw = hash_password(password) if password else None
     uid = conn.execute(users.insert().values(email=email, name=name.strip()[:120] or email, password_hash=pw,
                                              is_sandbox=sandbox, created_at=now())).inserted_primary_key[0]
@@ -103,9 +105,16 @@ def find_workspace(conn, wid) -> dict | None:
     return dict(row._mapping) if row is not None else None
 
 
-def role_of(conn, wid: int, uid: int) -> str | None:
-    return conn.execute(select(memberships.c.role).where(memberships.c.workspace_id == wid,
-                                                         memberships.c.user_id == uid)).scalar()
+def role_of(conn, wid: int, uid: int, *, writing=False) -> str | None:
+    # Serialise the entire read/decide/write transaction, before the audit append.
+    if writing:
+        audit.reserve_writer(conn)
+    query = select(memberships.c.role).join(workspaces).where(
+        memberships.c.workspace_id == wid, memberships.c.user_id == uid,
+        workspaces.c.is_sandbox.is_(False) | (workspaces.c.expires_at > now()))
+    if writing:
+        query = query.with_for_update(of=workspaces)
+    return conn.scalar(query)
 
 
 def members(conn, wid: int) -> list[dict]:
@@ -122,12 +131,16 @@ def workspaces_for(conn, uid: int) -> list[dict]:
 
 
 def add_member(conn, wid: int, actor: dict, email: str, role: str) -> None:
-    require(role_of(conn, wid, actor["id"]), "members")
+    require(role_of(conn, wid, actor["id"], writing=True), "members")
     if role not in ROLES:
         raise ValueError("Unknown role.")
     target = conn.execute(select(users).where(users.c.email == email.strip().lower())).first()
     if target is None:
         raise ValueError("That person needs to create an account first.")
+    if target.is_sandbox or workspace(conn, wid)["is_sandbox"]:
+        raise ValueError("Sandbox memberships are fixed.")
+    if target.id == actor["id"] and role != "owner":
+        raise ValueError("Another owner must change your role.")
     if role_of(conn, wid, target.id):
         conn.execute(update(memberships).where(memberships.c.workspace_id == wid, memberships.c.user_id == target.id)
                      .values(role=role))
@@ -139,7 +152,7 @@ def add_member(conn, wid: int, actor: dict, email: str, role: str) -> None:
 # ---- settings & opening balance ----------------------------------------------
 
 def update_settings(conn, wid: int, actor: dict, changes: dict) -> dict:
-    require(role_of(conn, wid, actor["id"]), "settings")
+    require(role_of(conn, wid, actor["id"], writing=True), "settings")
     ws = workspace(conn, wid)
     merged = settings_with_defaults(ws["settings_json"])
     clean = {}
@@ -152,8 +165,8 @@ def update_settings(conn, wid: int, actor: dict, changes: dict) -> dict:
                 raise ValueError("Percentages must be between 0 and 100.")
         if k == "min_cash_buffer" and v is not None:
             v = float(v)
-            if v < 0:
-                raise ValueError("The buffer cannot be negative.")
+            if not 0 <= v < 10**14:
+                raise ValueError("Use a non-negative buffer below 100 trillion.")
         if k in ("week_days", "horizon_days"):
             v = int(v)
             if not (1 <= v <= (14 if k == "week_days" else 90)):
@@ -169,12 +182,12 @@ def update_settings(conn, wid: int, actor: dict, changes: dict) -> dict:
 
 
 def set_opening_balance(conn, wid: int, actor: dict, amount, on: date) -> None:
-    require(role_of(conn, wid, actor["id"]), "opening")
+    require(role_of(conn, wid, actor["id"], writing=True), "opening")
     try:
         value = Decimal(str(amount))
     except InvalidOperation:
         raise ValueError("Enter the bank balance as a number.")
-    if not value.is_finite() or abs(value) >= 10**12:
+    if not value.is_finite() or value.copy_abs() >= 10**12:
         raise ValueError("Enter the bank balance as a number.")
     conn.execute(update(workspaces).where(workspaces.c.id == wid)
                  .values(opening_balance=str(value), opening_balance_on=on.isoformat()))
@@ -185,7 +198,7 @@ def set_opening_balance(conn, wid: int, actor: dict, amount, on: date) -> None:
 
 def save_upload(conn, wid: int, actor: dict, dataset: str, data: bytes, filename: str, n: Normalized,
                 note: str = "") -> int:
-    role = role_of(conn, wid, actor["id"])
+    role = role_of(conn, wid, actor["id"], writing=True)
     if not (can(role, "upload") or (dataset == "jobs" and can(role, "upload_jobs"))):
         raise Denied(f"{ROLES.get(role, 'This role')} cannot upload {dataset.replace('_', ' ')} data.")
     digest = hashlib.sha256(data).hexdigest()
@@ -208,6 +221,12 @@ def save_upload(conn, wid: int, actor: dict, dataset: str, data: bytes, filename
     return bid
 
 
+def pending_count(conn, wid):
+    u = upload_batches.c
+    return conn.scalar(select(func.count()).select_from(upload_batches).where(
+        u.workspace_id == wid, u.status == "pending"))
+
+
 def batches(conn, wid: int, status: str | None = None, limit: int | None = 200) -> list[dict]:
     q = select(*[c for c in upload_batches.c if c.name not in ("original", "normalized_json")]).where(
         upload_batches.c.workspace_id == wid)
@@ -226,12 +245,21 @@ def batch(conn, wid: int, bid: int) -> dict:
     return dict(row._mapping)
 
 
+def _decision_row(conn, wid, bid):
+    u = upload_batches.c
+    row = conn.execute(select(u.status, u.uploaded_by, u.dataset).where(
+        u.id == bid, u.workspace_id == wid)).mappings().first()
+    if row is None:
+        raise ValueError("Upload not found in this workspace.")
+    return row
+
+
 def verify_batch(conn, wid: int, actor: dict, bid: int) -> None:
-    require(role_of(conn, wid, actor["id"]), "verify")
-    b = batch(conn, wid, bid)
+    require(role_of(conn, wid, actor["id"], writing=True), "verify")
+    b = _decision_row(conn, wid, bid)
     if b["status"] != "pending":
         raise ValueError(f"This upload is already {b['status']}.")
-    sole = len(members(conn, wid)) == 1
+    sole = len(conn.execute(select(memberships.c.id).where(memberships.c.workspace_id == wid).limit(2)).all()) == 1
     if b["uploaded_by"] == actor["id"] and not sole:
         raise Denied("Someone other than the uploader must verify it (maker-checker).")
     ws = workspace(conn, wid)
@@ -248,8 +276,8 @@ def verify_batch(conn, wid: int, actor: dict, bid: int) -> None:
 
 
 def reject_batch(conn, wid: int, actor: dict, bid: int, reason: str) -> None:
-    require(role_of(conn, wid, actor["id"]), "verify")
-    b = batch(conn, wid, bid)
+    require(role_of(conn, wid, actor["id"], writing=True), "verify")
+    b = _decision_row(conn, wid, bid)
     if b["status"] != "pending":
         raise ValueError(f"This upload is already {b['status']}.")
     conn.execute(update(upload_batches).where(upload_batches.c.id == bid).values(status="rejected", note=reason[:500]))
@@ -276,8 +304,11 @@ def load_data(conn, wid: int, include_pending: bool = False, loader=None) -> tup
     ws = workspace(conn, wid)
     ids = dict(ws["active_json"] or {})
     if include_pending:
-        for b in reversed(batches(conn, wid, "pending")):
-            ids[b["dataset"]] = b["id"]
+        u = upload_batches.c
+        latest = select(u.dataset, func.max(u.id)).where(
+            u.workspace_id == wid, u.status == "pending").group_by(u.dataset)
+        for dataset, bid in conn.execute(latest):
+            ids[dataset] = bid
     out: dict[str, Normalized | None] = {k: None for k in ("receivables", "payables", "cash_plan", "jobs")}
     meta: dict[str, dict] = {}
     if not ids:
@@ -323,7 +354,7 @@ def last_verified(conn, wid: int) -> dict | None:
 
 
 def revert_to_last_verified(conn, wid: int, actor: dict) -> dict:
-    require(role_of(conn, wid, actor["id"]), "revert")
+    require(role_of(conn, wid, actor["id"], writing=True), "revert")
     snap = last_verified(conn, wid)
     if snap is None:
         raise ValueError("There is no verified snapshot yet.")
@@ -331,32 +362,40 @@ def revert_to_last_verified(conn, wid: int, actor: dict) -> dict:
     conn.execute(update(workspaces).where(workspaces.c.id == wid).values(
         active_json=p["active"], settings_json=p["settings"], opening_balance=p["opening_balance"],
         opening_balance_on=p["opening_balance_on"], frozen_json=None))
-    pending = batches(conn, wid, "pending")
-    for b in pending:
-        conn.execute(update(upload_batches).where(upload_batches.c.id == b["id"])
-                     .values(status="rejected", note="Discarded by revert to last verified snapshot"))
+    u = upload_batches.c
+    pending = conn.scalars(update(upload_batches).where(u.workspace_id == wid, u.status == "pending")
+                           .values(status="rejected", note="Discarded by revert to last verified snapshot")
+                           .returning(u.id)).all()
     for bid in p["active"].values():
         conn.execute(update(upload_batches).where(upload_batches.c.id == bid).values(status="verified"))
     audit.record(conn, wid, actor["email"], "workspace.reverted", {"snapshot": snap["id"], "sha256": snap["sha256"],
-                                                                   "discarded_pending": [b["id"] for b in pending]})
+                                                                   "discarded_pending": sorted(pending)})
     return snap
 
 
 def freeze_forecast(conn, wid: int, actor: dict, frozen: dict) -> None:
-    require(role_of(conn, wid, actor["id"]), "freeze")
+    require(role_of(conn, wid, actor["id"], writing=True), "freeze")
     frozen = {**frozen, "frozen_by": actor["name"], "frozen_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     conn.execute(update(workspaces).where(workspaces.c.id == wid).values(frozen_json=frozen))
     _snapshot(conn, wid, actor, "frozen", {"forecast": frozen})
 
 
 def unfreeze_forecast(conn, wid: int, actor: dict) -> None:
-    require(role_of(conn, wid, actor["id"]), "freeze")
+    require(role_of(conn, wid, actor["id"], writing=True), "freeze")
     conn.execute(update(workspaces).where(workspaces.c.id == wid).values(frozen_json=None))
     audit.record(conn, wid, actor["email"], "forecast.unfrozen", {})
 
 
-def sign_off(conn, wid: int, actor: dict, desk_digest: str, summary: dict) -> int:
-    require(role_of(conn, wid, actor["id"]), "signoff")
+def sign_off(conn, wid: int, actor: dict, desk_digest: str, summary: dict, *, reviewed=None) -> int:
+    require(role_of(conn, wid, actor["id"], writing=True), "signoff")
+    if reviewed is not None:
+        current = workspace(conn, wid)
+        fields = ("id", "active_json", "settings_json", "opening_balance", "opening_balance_on", "frozen_json")
+        if any(current[k] != reviewed[k] for k in fields):
+            raise ValueError("The workspace changed. Review the latest figures before signing off.")
+    previous = last_signoff(conn, wid)
+    if previous and previous["payload_json"].get("desk_sha256") == desk_digest:
+        return previous["id"]
     return _snapshot(conn, wid, actor, "signoff", {"desk_sha256": desk_digest, "summary": summary})
 
 
@@ -368,7 +407,7 @@ def last_signoff(conn, wid: int) -> dict | None:
 
 
 def save_scenario(conn, wid: int, actor: dict, scenario: dict, result: dict) -> int:
-    require(role_of(conn, wid, actor["id"]), "scenario")
+    require(role_of(conn, wid, actor["id"], writing=True), "scenario")
     sid = conn.execute(scenario_runs.insert().values(workspace_id=wid, user_id=actor["id"], scenario_json=scenario,
                                                      result_json=result, created_at=now())).inserted_primary_key[0]
     audit.record(conn, wid, actor["email"], "scenario.saved", {"run": sid, "scenario": scenario,
@@ -386,7 +425,8 @@ def scenarios(conn, wid: int, limit: int = 10) -> list[dict]:
 
 def purge_expired_sandboxes(conn) -> int:
     expired = [r.id for r in conn.execute(select(workspaces.c.id).where(
-        workspaces.c.is_sandbox.is_(True), workspaces.c.expires_at < now()))]
+        workspaces.c.is_sandbox.is_(True), workspaces.c.expires_at <= now()).order_by(workspaces.c.id)
+        .limit(100).with_for_update(skip_locked=True))]
     if not expired:
         return 0
     uids = [r.user_id for r in conn.execute(select(memberships.c.user_id).where(memberships.c.workspace_id.in_(expired)))]
@@ -406,7 +446,7 @@ def claim_sandbox(conn, wid: int) -> bool:
     One statement. False if the sandbox is gone (purged after sitting unclaimed past its expiry).
     """
     result = conn.execute(update(workspaces).where(workspaces.c.id == wid, workspaces.c.is_sandbox.is_(True),
-                                                   workspaces.c.expires_at >= now())
+                                                   workspaces.c.expires_at > now())
                           .values(expires_at=now() + timedelta(hours=SANDBOX_HOURS)))
     return result.rowcount == 1
 

@@ -97,12 +97,12 @@ def kpi_card(k, desk=None):
 def render(user: dict, ws: dict, role: str):
     cur = ws["base_currency"]
     with state.engine().begin() as conn:
-        pending = services.batches(conn, ws["id"], "pending", limit=50)
+        pending = services.pending_count(conn, ws["id"])
         signoff = services.last_signoff(conn, ws["id"])
     preview = False
     st.markdown("### What needs my attention this week?")
     if pending:
-        preview = st.toggle(f"Preview {len(pending)} upload(s) waiting for sign-off (unverified)", value=False,
+        preview = st.toggle(f"Preview {pending} upload(s) waiting for sign-off (unverified)", value=False,
                             help="The desk normally uses verified data only.")
     with state.engine().begin() as conn:
         desk, data, meta = load_desk(conn, ws, preview)
@@ -116,7 +116,7 @@ def render(user: dict, ws: dict, role: str):
         st.markdown('<div class="cv-banner warn">PREVIEW — includes uploads nobody has verified yet. Do not act on these figures.</div>',
                     unsafe_allow_html=True)
     elif pending:
-        st.markdown(f'<div class="cv-banner info">{len(pending)} upload(s) are waiting for an Owner / CFO to verify them in '
+        st.markdown(f'<div class="cv-banner info">{pending} upload(s) are waiting for an Owner / CFO to verify them in '
                     'Data &amp; Mapping. The desk below uses the last verified data.</div>', unsafe_allow_html=True)
     if ws["frozen_json"]:
         st.markdown(f'<div class="cv-banner warn">Forecast frozen by {esc(ws["frozen_json"].get("frozen_by"))} on '
@@ -203,14 +203,15 @@ def render(user: dict, ws: dict, role: str):
         st.markdown(f"Last signed off by **{signoff['name']}** at {str(signoff['created_at'])[:16]} UTC — "
                     + ("the figures have not changed since." if same else "**the figures have changed since; review again.**"))
     if services.can(role, "signoff") and not preview:
-        ok = st.checkbox("I have reviewed the figures, their source rows, the excluded rows and the assumptions.")
+        ok = st.checkbox("I have reviewed the figures, their source rows, the excluded rows and the assumptions.",
+                         key=f"review_{ws['id']}_{user['id']}_{digest}")
         if st.button("Sign off this week's desk", disabled=not ok, type="primary"):
             def sign():
                 with state.engine().begin() as conn:
-                    return services.sign_off(conn, ws["id"], user, digest, desk.facts())
+                    return services.sign_off(conn, ws["id"], user, digest, desk.facts(), reviewed=ws)
             if signoff and signoff["payload_json"].get("desk_sha256") == digest:
                 st.info("These exact figures are already signed off; nothing was recorded twice.")
-            elif state.act("signoff", sign, fingerprint=[user["id"], digest],
+            elif state.act("signoff", sign, fingerprint=[user["id"], digest, signoff["id"] if signoff else None],
                            repeat="These figures are already signed off; nothing was recorded twice.") is not None:
                 st.toast("Signed off and recorded in the audit log.")
                 st.rerun()

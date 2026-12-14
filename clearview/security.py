@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import secrets
 import time
+import threading
+from collections import OrderedDict
 
 N, R, P = 2**14, 8, 1
 
@@ -34,21 +36,26 @@ class Throttle:
     """At most `limit` failed attempts per key within `window` seconds."""
 
     def __init__(self, limit: int = 5, window: int = 900, max_keys: int = 10_000):
-        self.limit, self.window, self.fails, self.max_keys = limit, window, {}, max_keys
+        self.limit, self.window, self.max_keys = limit, window, max_keys
+        self.fails = OrderedDict()
+        self._lock = threading.Lock()
 
     def blocked(self, key: str) -> bool:
-        stamps = [t for t in self.fails.get(key, []) if time.time() - t < self.window]
-        self.fails[key] = stamps
-        return len(stamps) >= self.limit
+        with self._lock:
+            cutoff = time.time() - self.window
+            return sum(t > cutoff for t in self.fails.get(key, ())) >= self.limit
 
     def fail(self, key: str) -> None:
-        if len(self.fails) > self.max_keys:   # keep memory bounded when many addresses are tried
-            cutoff = time.time() - self.window
-            self.fails = {k: v for k, v in self.fails.items() if v and v[-1] >= cutoff}
-        self.fails.setdefault(key, []).append(time.time())
+        with self._lock:
+            stamps = self.fails.pop(key, [])
+            stamps.append(time.time())
+            self.fails[key] = stamps[-self.limit:]
+            if len(self.fails) > self.max_keys:
+                self.fails.popitem(last=False)
 
     def clear(self, key: str) -> None:
-        self.fails.pop(key, None)
+        with self._lock:
+            self.fails.pop(key, None)
 
 
 THROTTLE = Throttle()

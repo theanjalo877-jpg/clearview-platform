@@ -10,6 +10,7 @@ import os
 import threading
 import time
 import zipfile
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -189,22 +190,26 @@ def test_throttle_memory_stays_bounded():
 
 @pytest.fixture
 def pg():
+    schema = "cvtest_" + uuid.uuid4().hex
     eng = create_engine(PG)
     with eng.begin() as c:
-        db.metadata.drop_all(c)
-        for t in db.metadata.sorted_tables:
-            c.exec_driver_sql(f'DROP TABLE IF EXISTS "{t.name[3:]}" CASCADE')
-    eng.dispose()
+        c.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+    url = make_url(PG).update_query_dict({"options": f"-csearch_path={schema}"})
     db._down_until.clear()
     db.engine.cache_clear()
-    yield PG
-    db.engine.cache_clear()
+    try:
+        yield url.render_as_string(hide_password=False)
+    finally:
+        db.engine.cache_clear()
+        with eng.begin() as c:
+            c.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
+        eng.dispose()
 
 
 def _rls(url) -> dict:
     eng = create_engine(url)
     with eng.connect() as c:
-        rows = c.execute(text("SELECT relname, relrowsecurity FROM pg_class WHERE relname LIKE 'cv\\_%' AND relkind = 'r'")).all()
+        rows = c.execute(text("SELECT relname, relrowsecurity FROM pg_class WHERE relnamespace = current_schema()::regnamespace AND relname LIKE 'cv\\_%' AND relkind = 'r'")).all()
     eng.dispose()
     return dict(rows)
 
@@ -254,6 +259,12 @@ def test_concurrent_writers_keep_the_audit_chain_valid(pg):
     assert not errors
     with eng.connect() as c:
         ok, msg = audit.verify_chain(c, wid)
+        assert audit.verify_chain(c, None)[0]
+        for scope, action in [(wid, "stress.write"), (None, "stress.global")]:
+            events = [e for e in audit.entries(c, scope) if e["action"] == action]
+            assert len(events) == 90
+            assert {(e["actor"], e["detail_json"]["i"]) for e in events} == {
+                (f"w{k}@x", i) for k in range(6) for i in range(15)}
     assert ok, msg
     eng.dispose()
 
@@ -263,10 +274,10 @@ def test_pool_recovers_after_connections_are_killed(pg):
     eng = db.create(pg)
     with eng.begin() as c:
         wid, _ = services.create_sandbox(c, TODAY)
+        pid = c.scalar(text("SELECT pg_backend_pid()"))
     admin = create_engine(PG, isolation_level="AUTOCOMMIT")
-    with admin.connect() as a:   # simulate Supabase dropping every pooled connection
-        a.execute(text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                       "WHERE datname = current_database() AND pid <> pg_backend_pid()"))
+    with admin.connect() as a:
+        assert a.scalar(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
     admin.dispose()
     with eng.connect() as c:     # pool_pre_ping replaces the dead connections transparently
         assert services.workspace(c, wid)["id"] == wid

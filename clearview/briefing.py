@@ -63,7 +63,7 @@ def template(desk: Desk, lang: str = "en") -> str:
     return "\n".join(lines)
 
 
-NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+NUMBER = re.compile(r"[−+-]?\d[\d,]*(?:\.\d+)?")
 
 
 def allowed_numbers(facts) -> set[str]:
@@ -80,12 +80,11 @@ def allowed_numbers(facts) -> set[str]:
             for m in NUMBER.findall(str(v)):
                 found.add(_canon(m))
     walk(facts)
-    found.update({"30", "7"})  # the forecast window and the week, as stated in the facts' wording
     return found
 
 
 def _canon(token: str) -> str:
-    token = token.replace(",", "")
+    token = token.replace(",", "").replace("−", "-").lstrip("+")
     if "." in token:
         token = token.rstrip("0").rstrip(".")
     return token
@@ -110,7 +109,7 @@ def ai_briefing(desk: Desk, lang: str = "en") -> tuple[str | None, str]:
     try:
         import anthropic
 
-        client = anthropic.Anthropic()
+        client = anthropic.Anthropic(timeout=8, max_retries=0)
         language = "Modern Standard Arabic" if lang == "ar" else "plain British English"
         response = client.beta.messages.create(
             model=MODEL,
