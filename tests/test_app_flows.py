@@ -53,7 +53,7 @@ def clean(at, contained: bool = False):
 def enter(at):
     at.run()
     clean(at)
-    at.button[0].click().run()   # "Enter Live Sandbox"
+    at.button[0].click().run()   # "Open Live Demo (1 Click)"
     clean(at)
     assert at.session_state["uid"] and at.session_state["wid"]
     return at
@@ -69,7 +69,7 @@ def test_landing_shows_db_pill_and_forms(app):
     at = app().run()
     clean(at)
     assert ":gray-badge[DB: Local Fallback]" in [m.value for m in at.markdown]
-    assert any(b.label.startswith("Enter Live Sandbox") for b in at.button)
+    assert at.button[0].label == "Open Live Demo (1 Click)"   # the one primary action on the landing
     assert {"Sign in", "Create workspace"} <= {b.label for b in at.button}
 
 

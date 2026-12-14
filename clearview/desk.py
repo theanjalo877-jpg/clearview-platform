@@ -32,6 +32,8 @@ class Desk:
     gaps: list[str]
     sources: list[str]
     evidence: str = ""
+    opening: Decimal | None = None   # today's bank balance as entered by a person (never assumed)
+    verdict: object = None   # verdict.Verdict: profitable vs cash timing, in plain words (derived, not signed)
 
     def digest(self) -> str:
         """Fingerprint of the numbers on the desk; recorded when the owner signs off."""
@@ -95,6 +97,8 @@ def build(datasets: dict[str, Normalized | None], settings: dict | None, opening
 
     for name, label in (("receivables", "customer invoices"), ("payables", "supplier bills"),
                         ("cash_plan", "planned cash movements"), ("jobs", "job cards")):
+        if name == "jobs" and datasets.get("pnl") is not None:
+            continue   # a P&L already answers the profit question
         if datasets.get(name) is None:
             gaps.append(f"No {label} sheet confirmed yet.")
     if comp.problems:
@@ -149,4 +153,8 @@ def build(datasets: dict[str, Normalized | None], settings: dict | None, opening
     for key, data in sorted(datasets.items()):
         if data is not None:
             evidence.update(canonical([key, data.to_json()]).encode())
-    return Desk(as_of, s, kpis, fc, comp, sorted(actions, key=lambda a: a.priority), gaps, sources, evidence.hexdigest())
+    desk = Desk(as_of, s, kpis, fc, comp, sorted(actions, key=lambda a: a.priority), gaps, sources, evidence.hexdigest())
+    desk.opening = opening
+    from .verdict import build as verdict
+    desk.verdict = verdict(desk, datasets)
+    return desk

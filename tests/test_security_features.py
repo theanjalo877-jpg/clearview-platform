@@ -273,7 +273,7 @@ def test_accounts_without_mfa_sign_in_with_the_password_as_before(app):
 
 def test_sandbox_stays_one_click_with_no_mfa_prompt(app):
     at = app().run()
-    button(at, "Enter Live Sandbox  →").click().run()
+    button(at, "Open Live Demo (1 Click)").click().run()
     clean(at)
     assert at.session_state["uid"] and at.session_state["sandbox"]
     assert "2-step verification" not in texts(at)

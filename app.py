@@ -50,53 +50,51 @@ def landing():
     pending = state.mfa_pending()
     if pending:
         second_step(pending)
-    st.markdown('<div class="cv-hero"><h2>What needs my attention this week?</h2><p>ClearView reads the Excel or CSV '
-                'exports you already have, asks you to confirm what each column means, and builds one auditable weekly '
-                'desk: overdue receipts, supplier payments, a 30-day cash-buffer forecast and job margins — every '
-                'number linked to its source rows.</p></div>', unsafe_allow_html=True)
-    from clearview.ui.webgl import hero
-    hero(height=340, copy='<div style="position:absolute;left:18px;bottom:14px;z-index:3;color:#93A1A8;font-size:12px">'
-                          'Six scattered spreadsheets → one 30-day decision desk. Teal: above your cash buffer · copper: below it.</div>')
+    st.markdown('<div class="cv-hero"><h2>Is my business profitable — and when does the cash arrive?</h2><p>Drop the Excel '
+                'report you already export from Zoho, QuickBooks, Sage or Tally. ClearView recognises every sheet, keeps the '
+                'figures your file states apart from anything that depends on timing, and answers in plain words — in under '
+                'a minute.</p></div>', unsafe_allow_html=True)
+    from clearview.ui import guided
+    guided.progress(1)
     c1, c2 = st.columns([1, 2])
-    if c1.button("Enter Live Sandbox  →", type="primary", width="stretch",
-                 help="Opens a private, pre-loaded fictional UAE garage & transport business. No sign-up. Deleted after 24 hours."):
+    if c1.button("Open Live Demo (1 Click)", type="primary", width="stretch",
+                 help="Opens a private, pre-loaded fictional UAE business. No sign-up. Deleted after 24 hours."):
         with st.spinner(state.OPENING):
             state.enter_sandbox()
         st.rerun()
     c2.markdown('<div class="cv-note">One click, no login: you become <b>Mariam Haddad, Owner / CFO</b> of a fictional '
-                'Dubai garage &amp; transport company, and can switch to the Accountant or Operations Lead at any time.</div>',
-                unsafe_allow_html=True)
-    st.markdown('<div class="cv-steps"><div><b>1 · Review</b>Overdue receipts, bills due and the cash low point — open any '
-                'card to see the formula and source rows.</div><div><b>2 · Test a decision</b>Collect an overdue invoice or '
-                'move a bill and compare with the baseline. The workbook never changes.</div><div><b>3 · Sign off &amp; export</b>'
-                'Record the owner sign-off, then download the management PDF, Excel or JSON.</div></div>', unsafe_allow_html=True)
-    tab_guide, tab_in, tab_new = st.tabs(["Executive overview & UAE guide", "Sign in", "Create a workspace"])
-    with tab_in:
+                'Dubai garage &amp; transport company. Drop the sample clinic report on the Data page to see the '
+                'insurance-cycle verdict.</div>', unsafe_allow_html=True)
+    with st.expander("Client Sign In / Create Account", expanded=bool(pending)):
         if pending:
             st.caption("Finish the 2-step verification at the top of the page, or cancel it to start again.")
-        with st.form("signin"):
-            email = st.text_input("Email")
-            pw = st.text_input("Password", type="password")
-            if st.form_submit_button("Sign in"):
-                err = state.sign_in(email, pw)
-                if err:
-                    st.error(err)
-                else:
-                    st.rerun()
-    with tab_new:
-        with st.form("register"):
-            name = st.text_input("Your name")
-            company = st.text_input("Business name")
-            email = st.text_input("Work email")
-            pw = st.text_input("Password (10+ characters)", type="password")
-            if st.form_submit_button("Create workspace"):
-                err = state.register(name, email, pw, company)
-                if err:
-                    st.error(err)
-                else:
-                    st.rerun()
-        st.caption("Your workspace starts empty and you are its Owner / CFO.")
-    with tab_guide:
+        sign, new = st.columns(2, gap="large")
+        with sign:
+            st.markdown("**Sign in**")
+            with st.form("signin"):
+                email = st.text_input("Email")
+                pw = st.text_input("Password", type="password")
+                if st.form_submit_button("Sign in"):
+                    err = state.sign_in(email, pw)
+                    if err:
+                        st.error(err)
+                    else:
+                        st.rerun()
+        with new:
+            st.markdown("**Create account**")
+            with st.form("register"):
+                name = st.text_input("Your name")
+                company = st.text_input("Business name")
+                email = st.text_input("Work email")
+                pw = st.text_input("Password (10+ characters)", type="password")
+                if st.form_submit_button("Create workspace"):
+                    err = state.register(name, email, pw, company)
+                    if err:
+                        st.error(err)
+                    else:
+                        st.rerun()
+            st.caption("Your workspace starts empty and you are its Owner / CFO.")
+    with st.expander("Executive overview & UAE guide"):
         from clearview.ui import guide_page
         guide_page.render(False)
 
@@ -142,11 +140,6 @@ def main():
     if choice and choice != page:
         state.go(choice)
         st.rerun()
-    if ws["is_sandbox"] and page == "Decision Desk":
-        st.markdown('<div class="cv-steps"><div><b>Step 1 · Review</b>Open “Show calculation &amp; source rows” on any card.</div>'
-                    '<div><b>Step 2 · Test</b>In “Test a decision”, try collecting the overdue Desert Line invoice.</div>'
-                    '<div><b>Step 3 · Sign off &amp; export</b>Sign off at the bottom, then Reports › Management PDF.</div></div>',
-                    unsafe_allow_html=True)
     if page == "Decision Desk":
         from clearview.ui import desk_page
         desk_page.render(user, ws, role)

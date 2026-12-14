@@ -10,11 +10,11 @@ DISPLAY = "Sora, Inter, sans-serif"
 LAYOUT = dict(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
               font=dict(family=FONT, color=INK, size=12.5),
               margin=dict(l=8, r=12, t=40, b=8),
-              hoverlabel=dict(bgcolor="rgba(11,15,18,.96)", bordercolor="#1f4d48", align="left",
+              hoverlabel=dict(bgcolor="rgba(255,255,255,.97)", bordercolor="#E2E8F0", align="left",
                               font=dict(family=FONT, color=INK, size=12.5)),
               legend=dict(orientation="h", y=1.1, x=0, font=dict(color=MUTED, size=12), bgcolor="rgba(0,0,0,0)",
                           itemsizing="constant"),
-              colorway=[TEAL, COPPER, "#5EEAD4", "#E3A47A", "#9AA7AD"],
+              colorway=[TEAL, COPPER, "#2563EB", "#F59E0B", "#94A3B8"],
               separators=".,", transition=dict(duration=450, easing="cubic-in-out"))
 AXIS = dict(showline=False, ticks="", color=MUTED, tickfont=dict(family=FONT, size=11.5, color=MUTED),
             title_font=dict(family=FONT, size=12, color=MUTED))
@@ -40,11 +40,11 @@ def forecast_chart(fc, compare=None, frozen: dict | None = None, title: str = ""
     if fc.buffer is not None:
         fig.add_hrect(y0=min(lo, 0) * 1.1 - 1, y1=float(fc.buffer), fillcolor=COPPER, opacity=.06, line_width=0, layer="below")
     for width, alpha in ((14, .06), (8, .12)):  # soft glow under the line
-        fig.add_trace(go.Scatter(x=x, y=y, mode="lines", line=dict(color=f"rgba(20,184,166,{alpha})", width=width, shape="hv"),
+        fig.add_trace(go.Scatter(x=x, y=y, mode="lines", line=dict(color=f"rgba(5,150,105,{alpha})", width=width, shape="hv"),
                                  hoverinfo="skip", showlegend=False))
     fig.add_trace(go.Scatter(x=x, y=y, name="Forecast balance", mode="lines", line=dict(color=TEAL, width=2.6, shape="hv"),
-                             fill="tozeroy", fillgradient=dict(type="vertical", colorscale=[[0, "rgba(20,184,166,0)"],
-                                                                                            [1, "rgba(20,184,166,0.28)"]]),
+                             fill="tozeroy", fillgradient=dict(type="vertical", colorscale=[[0, "rgba(5,150,105,0)"],
+                                                                                            [1, "rgba(5,150,105,0.28)"]]),
                              customdata=[_hover(d) for d in fc.days],
                              hovertemplate="%{x|%a %d %b}<br><b>%{y:,.0f} " + fc.currency + "</b><br>%{customdata}<extra></extra>"))
     for sign, name, color, symbol in ((1, "Money in", TEAL, "triangle-up"), (-1, "Money out", COPPER, "triangle-down")):
@@ -54,10 +54,10 @@ def forecast_chart(fc, compare=None, frozen: dict | None = None, title: str = ""
             biggest = max(p[2] for p in pts)
             fig.add_trace(go.Scatter(x=[p[0] for p in pts], y=[p[1] for p in pts], mode="markers", name=name, hoverinfo="skip",
                                      marker=dict(symbol=symbol, color=color, size=[8 + 14 * p[2] / biggest for p in pts],
-                                                 line=dict(color="#07080A", width=1.5), opacity=.95)))
+                                                 line=dict(color="#FFFFFF", width=1.5), opacity=.95)))
     if compare is not None:
         cy = [float(d.balance) for d in compare.days]
-        fig.add_trace(go.Scatter(x=x, y=cy, mode="lines", line=dict(color="rgba(200,125,75,.18)", width=10, shape="hv"),
+        fig.add_trace(go.Scatter(x=x, y=cy, mode="lines", line=dict(color="rgba(217,119,6,.18)", width=10, shape="hv"),
                                  hoverinfo="skip", showlegend=False))
         fig.add_trace(go.Scatter(x=[d.day for d in compare.days], y=cy, name="With tested decision", mode="lines",
                                  line=dict(color=COPPER, width=2.4, dash="dot", shape="hv"),
@@ -73,16 +73,16 @@ def forecast_chart(fc, compare=None, frozen: dict | None = None, title: str = ""
                       annotation_position="top left")
     low = fc.low
     fig.add_trace(go.Scatter(x=[low.day], y=[float(low.balance)], mode="markers", hoverinfo="skip", showlegend=False,
-                             marker=dict(size=22, color="rgba(200,125,75,.25)", line=dict(color=COPPER, width=1.5))))
+                             marker=dict(size=22, color="rgba(217,119,6,.25)", line=dict(color=COPPER, width=1.5))))
     fig.add_annotation(x=low.day, y=float(low.balance), text=f"Lowest {low.balance:,.0f}", showarrow=True, arrowcolor=COPPER,
-                       font=dict(family=DISPLAY, color="#F3C8A6", size=12.5), ay=44, bgcolor="rgba(20,13,8,.9)", bordercolor=COPPER,
+                       font=dict(family=DISPLAY, color="#92400E", size=12.5), ay=44, bgcolor="rgba(255,247,237,.96)", bordercolor=COPPER,
                        borderpad=6, borderwidth=1, arrowwidth=1.2, arrowhead=0)
     fig.update_layout(**LAYOUT, height=420, title=dict(text=title, font=dict(family=DISPLAY, size=15, color=INK)),
                       hovermode="x unified")
-    fig.update_xaxes(**AXIS, showgrid=False, showspikes=True, spikecolor="#2f5c57", spikethickness=1, spikedash="dot",
+    fig.update_xaxes(**AXIS, showgrid=False, showspikes=True, spikecolor="#94A3B8", spikethickness=1, spikedash="dot",
                      tickformat="%d %b", dtick=86400000 * 5)
-    fig.update_yaxes(**AXIS, gridcolor="rgba(147,161,168,.08)", griddash="dot", tickformat=",.0f", tickprefix=f"{fc.currency} ",
-                     zeroline=True, zerolinecolor="#2a3138")
+    fig.update_yaxes(**AXIS, gridcolor="rgba(100,116,139,.14)", griddash="dot", tickformat=",.0f", tickprefix=f"{fc.currency} ",
+                     zeroline=True, zerolinecolor="#CBD5E1")
     return fig
 
 
@@ -101,14 +101,14 @@ def margin_sculpture(rows: list[dict], floor: float) -> go.Figure:
             x=[float(r["revenue"]) for r in pts], y=[float(r["cost"]) for r in pts], z=[float(r["margin_pct"]) for r in pts],
             mode="markers", name=f"{'At or above' if above else 'Below'} {floor:g}% floor",
             marker=dict(size=[6 + min(14, float(r['revenue']) / 600) for r in pts], color=color, opacity=.92,
-                        line=dict(color="#0b0d0f", width=1)),
+                        line=dict(color="#FFFFFF", width=1)),
             text=[f"{r['reference']} · {r.get('category') or ''}<br>{r['source']} row {r['row']}" for r in pts],
             hovertemplate="%{text}<br>Revenue %{x:,.0f} · Cost %{y:,.0f}<br><b>Margin %{z:.1f}%</b><extra></extra>"))
     xs = [float(r["revenue"]) for r in rows] or [0, 1]
     ys = [float(r["cost"]) for r in rows] or [0, 1]
     fig.add_trace(go.Mesh3d(x=[0, max(xs), max(xs), 0], y=[0, 0, max(ys), max(ys)], z=[floor] * 4, i=[0, 0], j=[1, 2], k=[2, 3],
                             color=COPPER, opacity=.13, hoverinfo="skip", showlegend=False))
-    axis = dict(backgroundcolor="rgba(13,19,22,.6)", gridcolor="#1a2a2c", color=MUTED, showspikes=False, zeroline=False,
+    axis = dict(backgroundcolor="rgba(241,245,249,.7)", gridcolor="#E2E8F0", color=MUTED, showspikes=False, zeroline=False,
                 tickfont=dict(family=FONT, size=10.5, color=MUTED), title_font=dict(family=DISPLAY, size=12, color=INK))
     fig.update_layout(**LAYOUT, height=480, scene=dict(xaxis=dict(title="Revenue", **axis), yaxis=dict(title="Cost", **axis),
                                                        zaxis=dict(title="Margin %", ticksuffix="%", **axis), bgcolor="rgba(0,0,0,0)",
@@ -131,7 +131,7 @@ def margin_by_category(rows: list[dict]) -> go.Figure:
     pct = [(r - c) / r * 100 if r else 0 for r, c in zip(rev, cost)]
     fig = go.Figure()
     fig.add_bar(y=cats, x=rev, orientation="h", name="Revenue", width=.62,
-                marker=dict(color="rgba(20,184,166,.16)", line=dict(color=TEAL, width=1.4), cornerradius=10),
+                marker=dict(color="rgba(5,150,105,.16)", line=dict(color=TEAL, width=1.4), cornerradius=10),
                 customdata=[[agg[c][2], p] for c, p in zip(cats, pct)],
                 hovertemplate="<b>%{y}</b><br>Revenue %{x:,.0f}<br>%{customdata[0]} jobs · margin %{customdata[1]:.1f}%<extra></extra>")
     fig.add_bar(y=cats, x=cost, orientation="h", name="Cost (unit × qty)", width=.3,
@@ -140,9 +140,9 @@ def margin_by_category(rows: list[dict]) -> go.Figure:
     top = max(rev or [1])
     for c, r, p in zip(cats, rev, pct):
         fig.add_annotation(y=c, x=r, xanchor="left", xshift=10, showarrow=False, text=f"<b>{p:.1f}%</b> margin",
-                           font=dict(family=DISPLAY, size=12.5, color="#99F6E4" if p >= 0 else "#F3C8A6"))
+                           font=dict(family=DISPLAY, size=12.5, color="#047857" if p >= 0 else "#B45309"))
     fig.update_layout(**{**LAYOUT, "margin": dict(l=min(220, 12 + 8 * max([len(c) for c in cats] or [8])), r=12, t=40, b=8)},
                       height=max(260, 70 * len(cats) + 90), barmode="overlay", bargap=.35)
-    fig.update_xaxes(**AXIS, gridcolor="rgba(147,161,168,.08)", griddash="dot", tickformat=",.0f", range=[0, top * 1.22])
+    fig.update_xaxes(**AXIS, gridcolor="rgba(100,116,139,.14)", griddash="dot", tickformat=",.0f", range=[0, top * 1.22])
     fig.update_yaxes(**{**AXIS, "tickfont": dict(family=DISPLAY, size=12.5, color=INK)}, automargin=True, ticklabelstandoff=8)
     return fig

@@ -102,6 +102,39 @@ DATASETS: dict[str, Dataset] = {
         required=("date", "revenue"),
         one_of=(("unit_cost", "total_cost"),),
     ),
+    "pnl": Dataset(
+        key="pnl",
+        label="Profit & loss summary (income and expenses)",
+        purpose="Whether the business is profitable, separately from when cash arrives",
+        fields=(
+            Field("line", "Account / line name", "text", "Income and expense lines; headings and totals are recognised.",
+                  ("account", "account name", "description", "particulars", "line", "item", "nominal", "name", "details")),
+            Field("amount", "Amount for the period", "amount", "One amount per line.",
+                  ("amount", "period", "current period", "this period", "total", "value", "balance", "actual")),
+            Field("section", "Income / expense column", "text", "Optional. Otherwise read from the sheet's headings.",
+                  ("type", "section", "category", "class", "group", "income/expense")),
+            Field("currency", "Currency column", "currency", "Or choose one fixed currency below.", _CURRENCY),
+        ),
+        required=("line", "amount"),
+    ),
+    "collections": Dataset(
+        key="collections",
+        label="Collections summary (cash vs insurance / credit: billed, collected, pending)",
+        purpose="How much was collected and how much is still awaited, by who pays — as stated in the report",
+        fields=(
+            Field("channel", "Payer / payment type", "text", "Insurance, cash, credit, corporate… Total lines are skipped.",
+                  ("payer type", "payer", "payment type", "payment mode", "channel", "type", "source", "category", "mode")),
+            Field("billed", "Billed / earned", "amount", "Optional. What was invoiced or claimed in the period.",
+                  ("billed", "billed amount", "claimed", "gross", "revenue", "invoiced", "earned", "total billed")),
+            Field("collected", "Collected", "amount", "Money already received.",
+                  ("collected", "received", "settled", "paid", "cash collected", "amount collected", "remitted")),
+            Field("pending", "Pending / outstanding", "amount", "Earned but not yet received.",
+                  ("pending", "outstanding", "awaiting", "due", "balance", "receivable", "unpaid", "amount pending")),
+            Field("currency", "Currency column", "currency", "Or choose one fixed currency below.", _CURRENCY),
+        ),
+        required=("channel",),
+        one_of=(("collected", "pending"),),
+    ),
 }
 
 DEFAULT_CLOSED = ["paid", "fully paid", "settled", "received", "closed", "cancelled", "canceled", "void", "refunded", "written off"]
@@ -221,6 +254,12 @@ def validate(dataset: str, mapping: dict, headers: list[str]) -> Check:
             check.notes.append(f"Direction from '{fields['direction']}': in / receipt / credit = money in; out / payment / debit = money out.")
         else:
             check.notes.append("No direction column: negative amounts are money out, positive amounts are money in.")
+    if dataset == "pnl":
+        check.notes.append("Lines under income headings add to revenue; lines under cost-of-sales and expense headings "
+                           "are costs. Total and profit lines are used only to cross-check ClearView's own sums.")
+    if dataset == "collections":
+        check.notes.append("Each line is one payer type. Its figures are used exactly as stated; no dates are read or "
+                           "invented — when pending money arrives comes only from the collection cycle you choose.")
     if not fields.get("status") and dataset in ("cash_plan", "jobs"):
         check.notes.append("No status column: every row is treated as open.")
     return check

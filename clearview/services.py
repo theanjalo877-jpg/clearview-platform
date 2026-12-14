@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select, update
 from . import audit
 from .audit import canonical
 from .db import memberships, now, scenario_runs, snapshots, upload_batches, users, workspaces
-from .kpi import DEFAULT_SETTINGS, settings_with_defaults
+from .kpi import CYCLES, DEFAULT_SETTINGS, settings_with_defaults
 from .normalize import Normalized
 from .security import THROTTLE, hash_password, verify_password
 
@@ -171,6 +171,16 @@ def update_settings(conn, wid: int, actor: dict, changes: dict) -> dict:
             v = int(v)
             if not (1 <= v <= (14 if k == "week_days" else 90)):
                 raise ValueError("Out of range.")
+        if k == "collection_cycle":
+            if v not in CYCLES:
+                raise ValueError("Choose one of the listed collection cycles.")
+            if CYCLES[v]["days"] and "horizon_days" not in changes:
+                # A 60–90 day cycle must never have its payouts cut off at day 30.
+                clean_h = CYCLES[v]["days"]
+                if merged.get("horizon_days") != clean_h:
+                    clean["horizon_days"] = clean_h
+        if k == "maker_checker":
+            v = bool(v)
         if merged.get(k) != v:
             clean[k] = v
     if clean:
@@ -260,9 +270,10 @@ def verify_batch(conn, wid: int, actor: dict, bid: int) -> None:
     if b["status"] != "pending":
         raise ValueError(f"This upload is already {b['status']}.")
     sole = len(conn.execute(select(memberships.c.id).where(memberships.c.workspace_id == wid).limit(2)).all()) == 1
-    if b["uploaded_by"] == actor["id"] and not sole:
-        raise Denied("Someone other than the uploader must verify it (maker-checker).")
     ws = workspace(conn, wid)
+    review = settings_with_defaults(ws["settings_json"])["maker_checker"]
+    if b["uploaded_by"] == actor["id"] and not sole and review:
+        raise Denied("Someone other than the uploader must verify it (maker-checker).")
     active = dict(ws["active_json"] or {})
     if active.get(b["dataset"]):
         conn.execute(update(upload_batches).where(upload_batches.c.id == active[b["dataset"]]).values(status="superseded"))
@@ -271,8 +282,37 @@ def verify_batch(conn, wid: int, actor: dict, bid: int) -> None:
                  .values(status="verified", verified_by=actor["id"], verified_at=now()))
     conn.execute(update(workspaces).where(workspaces.c.id == wid).values(active_json=active))
     audit.record(conn, wid, actor["email"], "upload.verified", {"batch": bid, "dataset": b["dataset"],
-                                                               "self_verified_sole_member": b["uploaded_by"] == actor["id"]})
+                                                               "self_verified_sole_member": b["uploaded_by"] == actor["id"] and sole,
+                                                               "self_verified_review_off": b["uploaded_by"] == actor["id"] and not sole})
     _snapshot(conn, wid, actor, "verified")
+
+
+def apply_import(conn, wid: int, actor: dict, data: bytes, filename: str, found: list, note: str = "") -> list[dict]:
+    """The one-click "Apply to Decision Desk": store every recognised sheet and promote it when the rules allow.
+
+    Each sheet becomes an ordinary upload (same fingerprint, mapping record and audit entries as a manual one).
+    It is verified at once when the person may verify it themselves — a sole Owner, or a team whose Owner has
+    turned Maker-Checker review off; otherwise it waits for a second person, exactly as before.
+    All sheets are saved in one transaction: either all of them are stored or none.
+    """
+    out = []
+    for f in found:
+        if not getattr(f, "ok", False):
+            continue
+        bid = save_upload(conn, wid, actor, f.dataset, data, filename, f.result,
+                          note or "Recognised automatically by the one-drop importer")
+        status = "pending"
+        if can(role_of(conn, wid, actor["id"]), "verify"):
+            try:
+                verify_batch(conn, wid, actor, bid)
+                status = "verified"
+            except Denied:
+                status = "pending"
+        out.append({"dataset": f.dataset, "sheet": f.sheet, "batch": bid, "status": status,
+                    "rows": len(f.result.records), "excluded": len(f.result.excluded)})
+    if not out:
+        raise ValueError("No sheet in this file was recognised. Open the Advanced manual column mapper.")
+    return out
 
 
 def reject_batch(conn, wid: int, actor: dict, bid: int, reason: str) -> None:

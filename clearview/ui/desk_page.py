@@ -13,6 +13,8 @@ from . import state
 from .theme import aging, arc, esc, fmt_money, kpi_value, ring, spark, table, tag
 from .visuals import CONFIG, forecast_chart
 from .webgl import cash_sculpture
+from ..kpi import CYCLES
+from ..verdict import aed
 
 ROW_COLUMNS = {
     "overdue_receivables": {"party": "Customer", "reference": "Invoice", "due_date": "Due", "days_overdue": "Days late",
@@ -100,16 +102,23 @@ def render(user: dict, ws: dict, role: str):
         pending = services.pending_count(conn, ws["id"])
         signoff = services.last_signoff(conn, ws["id"])
     preview = False
+    from . import guided
     st.markdown("### What needs my attention this week?")
     if pending:
         preview = st.toggle(f"Preview {pending} upload(s) waiting for sign-off (unverified)", value=False,
                             help="The desk normally uses verified data only.")
     with state.engine().begin() as conn:
         desk, data, meta = load_desk(conn, ws, preview)
+    has = any(v is not None for v in data.values())
+    done = guided.steps_done(ws, has)
+    guided.progress(3 if {1, 2} <= done else (2 if 1 in done else 1), done)
+    step_two(user, ws, role, desk)
+    guided.verdict_card(desk.verdict)
+    executive_split(ws, desk, data)
     c = desk.completeness
     st.markdown(f'<div class="cv-badge">{ring(c.pct, "Data completeness")}<b>Data completeness & excluded rows</b>'
                 f'<span class="sep">|</span>{c.used} rows used<span class="sep">·</span>'
-                f'<span style="color:#F1C9A8">{c.problems} excluded (unknown ≠ 0)</span><span class="sep">·</span>'
+                f'<span style="color:#B45309">{c.problems} excluded (unknown ≠ 0)</span><span class="sep">·</span>'
                 f'{c.other_currency} in other currencies<span class="sep">·</span>{c.by_rule} paid/closed left out</div>',
                 unsafe_allow_html=True)
     if preview:
@@ -134,22 +143,6 @@ def render(user: dict, ws: dict, role: str):
         st.markdown("**Data gaps & limits**")
         for g in desk.gaps or ["None found in the confirmed sheets."]:
             st.markdown(f'<div class="cv-gap">• {esc(g)}</div>', unsafe_allow_html=True)
-        if services.can(role, "opening"):
-            with st.form("opening"):
-                start = min(max(float(ws["opening_balance"] or 0), -MAX_BALANCE), MAX_BALANCE)
-                val = st.number_input(f"Today's bank balance ({cur})", value=start, step=500.0,
-                                      min_value=-MAX_BALANCE, max_value=MAX_BALANCE,
-                                      help="Required for the forecast. ClearView never assumes one.")
-                if st.form_submit_button("Save balance"):
-                    def save():
-                        with state.engine().begin() as conn:
-                            services.set_opening_balance(conn, ws["id"], user, val, state.today())
-                        return True
-                    if state.act("opening", save):
-                        st.rerun()
-        if ws["opening_balance"] is not None:
-            st.caption(f"Opening balance {fmt_money(ws['opening_balance'], cur)} entered for {ws['opening_balance_on']}.")
-
     keys = list(desk.kpis)
     for row in (keys[:3], keys[3:]):
         cols = st.columns(3, gap="medium")
@@ -192,8 +185,8 @@ def render(user: dict, ws: dict, role: str):
     saved_ai = st.session_state.get("briefing_ai")
     if isinstance(saved_ai, dict) and saved_ai.get("key") == [desk.digest(), code]:
         text, note = saved_ai["text"], saved_ai["note"]   # only for exactly these figures and this language
-    st.markdown(f'<div dir="{"rtl" if code == "ar" else "ltr"}" style="white-space:pre-line;background:#0c0f12;border:1px solid #1c2228;'
-                f'border-radius:14px;padding:14px 16px;color:#E8EEF0;line-height:1.7">{esc(text)}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div dir="{"rtl" if code == "ar" else "ltr"}" style="white-space:pre-line;background:#FFFFFF;border:1px solid #E2E8F0;'
+                f'border-radius:14px;padding:14px 16px;color:#0F172A;line-height:1.7">{esc(text)}</div>', unsafe_allow_html=True)
     st.caption(note + " The assistant cannot change formulas or add numbers.")
 
     st.markdown("### Sign-off")
@@ -217,6 +210,88 @@ def render(user: dict, ws: dict, role: str):
                 st.rerun()
     elif not services.can(role, "signoff"):
         st.caption("Only the Owner / CFO can sign off. Nothing is acted on automatically.")
+
+
+def step_two(user: dict, ws: dict, role: str, desk) -> None:
+    """Step 2 · Set Cash & Payment Cycle: today's bank balance, the safety buffer and how customers pay."""
+    cur = ws["base_currency"]
+    s = desk.settings
+    ready = ws["opening_balance"] is not None and s.get("collection_cycle")
+    with st.expander("Step 2 · Set Cash & Payment Cycle" + ("  ✓" if ready else ""), expanded=not ready):
+        left, right = st.columns(2, gap="large")
+        with left:
+            if services.can(role, "opening"):
+                with st.form("opening"):
+                    start = min(max(float(ws["opening_balance"] or 0), -MAX_BALANCE), MAX_BALANCE)
+                    val = st.number_input(f"Today's bank balance ({cur})", value=start, step=500.0,
+                                          min_value=-MAX_BALANCE, max_value=MAX_BALANCE,
+                                          help="Required for the forecast. ClearView never assumes one.")
+                    if st.form_submit_button("Save balance"):
+                        def save():
+                            with state.engine().begin() as conn:
+                                services.set_opening_balance(conn, ws["id"], user, val, state.today())
+                            return True
+                        if state.act("opening", save):
+                            st.rerun()
+            if ws["opening_balance"] is not None:
+                st.caption(f"Opening balance {fmt_money(ws['opening_balance'], cur)} entered for {ws['opening_balance_on']}.")
+            else:
+                st.caption("No bank balance entered yet — ClearView never assumes one.")
+        with right:
+            keys = list(CYCLES)
+            current = s.get("collection_cycle")
+            if services.can(role, "settings"):
+                with st.form("cycle"):
+                    pick = st.selectbox("Industry & Collection Cycle", keys, format_func=lambda k: CYCLES[k]["label"],
+                                        index=keys.index(current) if current in keys else None,
+                                        placeholder="How do your customers pay?",
+                                        help="Sets how long money takes to arrive and extends the forecast to 60 or 90 days.")
+                    buf = st.number_input(f"Safety buffer floor ({cur})", min_value=0.0, max_value=1e13, step=5000.0,
+                                          value=None if s["min_cash_buffer"] is None else float(s["min_cash_buffer"]),
+                                          placeholder="e.g. one month of payroll")
+                    if st.form_submit_button("Save cycle & buffer"):
+                        changes = {}
+                        if pick:
+                            changes["collection_cycle"] = pick
+                        if buf is not None:
+                            changes["min_cash_buffer"] = buf
+
+                        def save_cycle():
+                            with state.engine().begin() as conn:
+                                services.update_settings(conn, ws["id"], user, changes)
+                            return True
+                        if changes and state.act("cycle", save_cycle):
+                            st.rerun()
+            else:
+                st.caption("Collection cycle: " + (CYCLES[current]["label"] if current in CYCLES else "not chosen yet")
+                           + " · set by the Owner / CFO.")
+
+
+def executive_split(ws: dict, desk, data: dict) -> None:
+    """The 3D Cash & Margin Mind Map beside the live executive cards (same figures, two views)."""
+    from . import mindmap
+    v = desk.verdict
+    cur = ws["base_currency"]
+    scenario = tested(ws, desk.forecast)
+    left, right = st.columns([7, 3], gap="medium")
+    with left:
+        mindmap.render(desk, data, scenario)
+    with right:
+        cards = [
+            ("Bank balance today", aed(desk.opening, cur) if desk.opening is not None else "Not entered", "em",
+             "Entered by you" if desk.opening is not None else "ClearView never assumes one"),
+            ("Awaiting settlement", aed(v.awaiting, cur) if v and v.awaiting else "—", "co",
+             (v.awaiting_note if v and v.awaiting else "No pending amounts confirmed")),
+            ("Lowest forecast balance", aed(v.low, cur) if v and v.low is not None else "—",
+             "am" if v and v.below_buffer else "em",
+             (f"{v.low_day:%a %d %b} · {desk.forecast.horizon}-day window" if v and v.low_day else "Needs a bank balance and dated rows")),
+            ("Upcoming payroll", aed(v.payroll, cur) if v and v.payroll else "—", "am",
+             v.payroll_source if v and v.payroll else "No payroll rows yet"),
+        ]
+        html = "".join(f'<div class="cv-verdict" style="padding:12px 16px;margin:0 0 10px"><div class="k">{esc(t)}</div>'
+                       f'<div class="cv-num {c}" style="font-size:24px;font-weight:700;margin:2px 0">{esc(n)}</div>'
+                       f'<div style="font-size:12.5px;color:#64748B">{esc(d)}</div></div>' for t, n, c, d in cards)
+        st.markdown(f'<div class="cv-exec">{html}</div>', unsafe_allow_html=True)
 
 
 def test_decision(user, ws, role, fc):
@@ -264,6 +339,8 @@ def test_decision(user, ws, role, fc):
                                                    "result": run_scenario(fc, scenario)}
         except ValueError as exc:
             st.error(str(exc))
+        else:
+            st.rerun()   # redraw the mind map above with the What-If streams
     if b2.button("Clear test"):
         st.session_state.pop("scenario_result", None)
         st.rerun()
@@ -274,7 +351,7 @@ def test_decision(user, ws, role, fc):
             st.warning(w)
         m1, m2, m3 = st.columns(3)
         m1.metric("Lowest balance", fmt_money(result.test.low.balance, cur), f"{result.low_change:+,.0f} vs baseline")
-        m2.metric("Balance on day 30", fmt_money(result.test.end.balance, cur), f"{result.end_change:+,.0f}")
+        m2.metric(f"Balance on day {fc.horizon}", fmt_money(result.test.end.balance, cur), f"{result.end_change:+,.0f}")
         first = result.test.first_shortfall
         m3.metric("First day below buffer", first.day.strftime("%a %d %b") if first else "None",
                   ("was " + result.base.first_shortfall.day.strftime("%d %b")) if result.base.first_shortfall else None,

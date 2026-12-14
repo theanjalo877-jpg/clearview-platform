@@ -2,7 +2,7 @@
 
 Supabase is a network hop away from Streamlit Cloud, so what a click costs is mostly its number of round
 trips. These tests count statements (and commits) with SQLAlchemy events and add a fixed delay to each one,
-the way a remote connection would, so "Enter Live Sandbox" is checked against its 0.5 s budget.
+the way a remote connection would, so "Open Live Demo (1 Click)" is checked against its 0.5 s budget.
 """
 from __future__ import annotations
 
@@ -168,7 +168,7 @@ def test_landing_prewarms_and_the_click_takes_that_sandbox(app):
     eng = db.engine(db.local_url())
     _wait_ready(state.pool(), eng)
     ready_wid = state.pool()._ready[str(eng.url)][1][0]
-    at.button[0].click().run()                       # "Enter Live Sandbox"
+    at.button[0].click().run()                       # "Open Live Demo (1 Click)"
     assert not at.exception, [e.value for e in at.exception]
     assert at.session_state["wid"] == ready_wid
     assert "Mariam Haddad" in "\n".join(str(m.value) for m in at.markdown)

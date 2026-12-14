@@ -112,6 +112,12 @@ def normalize(table: Table, dataset: str, mapping: dict) -> Normalized:
     check = validate(dataset, mapping, table.columns)
     if not check.ok:
         raise MappingError("; ".join(check.errors))
+    if dataset == "pnl":
+        from .pnl import normalize_pnl
+        return normalize_pnl(table, mapping)
+    if dataset == "collections":
+        from .collections_summary import normalize_collections
+        return normalize_collections(table, mapping)
     fields = mapping["fields"]
     cur = mapping["currency"]
     order = mapping.get("date_order", "dmy")
@@ -123,8 +129,13 @@ def normalize(table: Table, dataset: str, mapping: dict) -> Normalized:
     excluded: list[Excluded] = []
     raw_rows: dict[int, dict] = {}
 
+    from .sections import is_total_row
     for row_no, row in zip(table.row_numbers, table.rows):
         raw_rows[row_no] = row
+        if is_total_row(row.values()):
+            # A TOTAL / Grand Total line repeats the rows above it: counting it would double the figure.
+            excluded.append(Excluded(row_no, "rule", ["total line — the rows above are counted, not this sum"], _raw(row)))
+            continue
         problems: list[str] = []
         assumptions: list[str] = []
         vals: dict = {}

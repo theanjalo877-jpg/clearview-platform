@@ -14,22 +14,22 @@ ENGINE = r"""
   const css = D.createElement('style');
   css.id = 'cv-motion-css';
   css.textContent = `
-  body{background:#07080A}
+  body{background:#F8FAFC}
   .stApp{background:transparent!important}
-  #cv-depth{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:#07080A}
+  #cv-depth{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:#F8FAFC}
   #cv-depth i{position:absolute;display:block;will-change:transform}
   #cv-depth .glow{inset:-20%;background:
-     radial-gradient(900px 520px at 82% 8%,rgba(20,184,166,.16),transparent 60%),
-     radial-gradient(700px 480px at 8% 92%,rgba(200,125,75,.10),transparent 62%),
-     radial-gradient(600px 400px at 50% 55%,rgba(20,184,166,.05),transparent 70%)}
+     radial-gradient(900px 520px at 82% 8%,rgba(37,99,235,.10),transparent 60%),
+     radial-gradient(700px 480px at 8% 92%,rgba(5,150,105,.08),transparent 62%),
+     radial-gradient(600px 400px at 50% 55%,rgba(15,23,42,.02),transparent 70%)}
   #cv-depth .grid{left:-50%;right:-50%;bottom:-38%;height:90%;transform-origin:50% 100%;
-     background-image:linear-gradient(rgba(20,184,166,.13) 1px,transparent 1px),linear-gradient(90deg,rgba(20,184,166,.10) 1px,transparent 1px);
+     background-image:linear-gradient(rgba(15,23,42,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(15,23,42,.05) 1px,transparent 1px);
      background-size:64px 64px;-webkit-mask-image:radial-gradient(ellipse 60% 70% at 50% 100%,#000 10%,transparent 72%);
      mask-image:radial-gradient(ellipse 60% 70% at 50% 100%,#000 10%,transparent 72%);opacity:.55}
   #cv-depth .dust{inset:-30% 0;opacity:.55;background-image:
-     radial-gradient(1.2px 1.2px at 12% 18%,#5EEAD4 50%,transparent 51%),radial-gradient(1px 1px at 68% 34%,#E3A47A 50%,transparent 51%),
-     radial-gradient(1.4px 1.4px at 38% 72%,#99F6E4 50%,transparent 51%),radial-gradient(1px 1px at 86% 82%,#5EEAD4 50%,transparent 51%),
-     radial-gradient(1px 1px at 24% 52%,#C87D4B 50%,transparent 51%),radial-gradient(1.2px 1.2px at 56% 8%,#CCFBF1 50%,transparent 51%);
+     radial-gradient(1.2px 1.2px at 12% 18%,#93C5FD 50%,transparent 51%),radial-gradient(1px 1px at 68% 34%,#FCD34D 50%,transparent 51%),
+     radial-gradient(1.4px 1.4px at 38% 72%,#6EE7B7 50%,transparent 51%),radial-gradient(1px 1px at 86% 82%,#93C5FD 50%,transparent 51%),
+     radial-gradient(1px 1px at 24% 52%,#F59E0B 50%,transparent 51%),radial-gradient(1.2px 1.2px at 56% 8%,#BFDBFE 50%,transparent 51%);
      background-size:420px 420px}
   #cv-depth .dust.far{opacity:.3;background-size:260px 260px;filter:blur(.4px)}
   .cv-m{transform-origin:50% 0%;backface-visibility:hidden}
@@ -37,16 +37,16 @@ ENGINE = r"""
   .stElementContainer:has(> iframe[height="0"]){display:none!important}
   .stMainBlockContainer{padding-bottom:84px!important}
   #cv-road{position:fixed;left:0;right:0;bottom:0;height:40px;z-index:60;pointer-events:none;
-     background:linear-gradient(180deg,transparent,rgba(7,8,10,.82) 45%);opacity:0;transition:opacity .4s}
+     background:linear-gradient(180deg,transparent,rgba(248,250,252,.92) 45%);opacity:0;transition:opacity .4s}
   #cv-road.on{opacity:1}
   #cv-road .lane{position:absolute;left:0;right:0;bottom:7px;height:2px;
-     background:repeating-linear-gradient(90deg,rgba(147,161,168,.35) 0 18px,transparent 18px 34px)}
-  #cv-road .trail{position:absolute;left:0;bottom:7px;height:2px;width:0;background:linear-gradient(90deg,transparent,#14B8A6);
-     box-shadow:0 0 10px #14B8A6}
+     background:repeating-linear-gradient(90deg,rgba(100,116,139,.35) 0 18px,transparent 18px 34px)}
+  #cv-road .trail{position:absolute;left:0;bottom:7px;height:2px;width:0;background:linear-gradient(90deg,transparent,#059669);
+     box-shadow:0 0 10px #059669}
   #cv-road .marks i{position:absolute;bottom:3px;width:8px;height:8px;margin-left:-4px;border-radius:2px;background:#bb8251;
      box-shadow:0 0 0 1px #e5bf86 inset;transition:transform .3s,background .3s,box-shadow .3s}
-  #cv-road .marks i.done{background:#14B8A6;box-shadow:0 0 10px #14B8A6;transform:translateY(-3px) scale(1.15)}
-  #cv-road .truck{position:absolute;bottom:4px;left:0;filter:drop-shadow(0 4px 8px rgba(0,0,0,.6)) drop-shadow(0 0 10px rgba(20,184,166,.25))}
+  #cv-road .marks i.done{background:#059669;box-shadow:0 0 10px #059669;transform:translateY(-3px) scale(1.15)}
+  #cv-road .truck{position:absolute;bottom:4px;left:0;filter:drop-shadow(0 4px 8px rgba(15,23,42,.25)) drop-shadow(0 0 10px rgba(5,150,105,.2))}
   @media (max-width:760px){#cv-road .truck{width:58px;height:26px}}
   @media (prefers-reduced-motion: reduce){#cv-depth i{transform:none!important}}`;
   D.head.appendChild(css);

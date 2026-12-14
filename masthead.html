@@ -8,20 +8,20 @@
  *{box-sizing:border-box}
  body{margin:0;font-family:system-ui,sans-serif}
  .masthead{position:relative;isolation:isolate;overflow:hidden;height:288px;border-radius:24px;
-   background:radial-gradient(ellipse at 76% 90%,#215052,transparent 67%),linear-gradient(118deg,#0c1724,#132c3d);
-   color:#f5fbff;display:flex;align-items:center;padding:clamp(23px,5vw,75px)}
- [data-scene=operations]{background:radial-gradient(ellipse at 76% 90%,#474066,transparent 67%),linear-gradient(118deg,#131629,#282940)}
+   background:radial-gradient(ellipse at 78% 92%,#D1FAE5,transparent 62%),radial-gradient(ellipse at 96% 8%,#DBEAFE,transparent 55%),linear-gradient(118deg,#FFFFFF,#F1F5F9);
+   border:1px solid #E2E8F0;box-shadow:0 18px 40px -30px #0F172A66;color:#0F172A;display:flex;align-items:center;padding:clamp(23px,5vw,75px)}
+ [data-scene=operations]{background:radial-gradient(ellipse at 78% 92%,#FEF3C7,transparent 62%),radial-gradient(ellipse at 96% 8%,#DBEAFE,transparent 55%),linear-gradient(118deg,#FFFFFF,#F1F5F9)}
  .brand{z-index:2;position:relative}
  h1{position:relative;width:max-content;margin:0;font-size:clamp(42px,7.1vw,102px);line-height:1;letter-spacing:-.055em;font-weight:780}
  .glyph{display:inline-block}
- .credit{margin:20px 0 0;color:#c4e1df;text-transform:uppercase;font-size:clamp(8px,1.1vw,12px);letter-spacing:.17em;font-weight:650}
+ .credit{margin:20px 0 0;color:#475569;text-transform:uppercase;font-size:clamp(8px,1.1vw,12px);letter-spacing:.17em;font-weight:650}
  .credit span{display:inline-block;animation:credit .9s cubic-bezier(.2,1,.25,1) both;animation-delay:calc(1.55s + var(--order)*.11s)}
  @keyframes credit{from{opacity:0;filter:blur(5px);transform:translate(12px,7px)}to{opacity:1;filter:blur(0);transform:none}}
- .loupe{position:absolute;pointer-events:none;z-index:2;top:.53em;left:0;width:.91em;height:.91em;border:2px solid #bbebe6;border-radius:50%;opacity:0;
-   transform:translate(-50%,-50%);box-shadow:0 0 10px #a8fff59c,inset 0 0 9px #c5fffc68;
-   background:linear-gradient(150deg,#edffff48,transparent 44%,#7cf2da28);}
+ .loupe{position:absolute;pointer-events:none;z-index:2;top:.53em;left:0;width:.91em;height:.91em;border:2px solid #2563EB;border-radius:50%;opacity:0;
+   transform:translate(-50%,-50%);box-shadow:0 0 10px #2563EB40,inset 0 0 9px #93C5FD55;
+   background:linear-gradient(150deg,#ffffff88,transparent 44%,#93C5FD30);}
  .loupe::after{content:"";position:absolute;width:.40em;height:.075em;top:85%;left:82%;transform:rotate(45deg);transform-origin:left center;
-   background:linear-gradient(#def5f0,#4c8c8a);border-radius:4px;box-shadow:0 2px 3px #0007}
+   background:linear-gradient(#93C5FD,#1D4ED8);border-radius:4px;box-shadow:0 2px 3px #0007}
  .art{position:absolute;right:0;inset-block:0;width:58%;pointer-events:none}
  .art canvas,.art svg{width:100%;height:100%;display:block}
  .art canvas{position:absolute;inset:0}
@@ -43,7 +43,7 @@
  </div>
  <div class="art" aria-hidden="true">
   <svg class="finance-fallback" viewBox="0 0 460 230">
-   <ellipse cx="246" cy="183" rx="170" ry="30" fill="#153239"/>
+   <ellipse cx="246" cy="183" rx="170" ry="30" fill="#E2E8F0"/>
    <path d="m84 124 144-48 177 47-149 55z" fill="#417070"/>
    <path d="m115 91 126-37 117 34-123 46z" fill="#dce9df"/>
    <path d="m145 96 39 3 28-21 29 9 42-19" fill="none" stroke="#388478" stroke-width="4"/>
@@ -52,7 +52,7 @@
    <ellipse cx="206" cy="137" rx="25" ry="8" fill="#ead38e"/>
   </svg>
   <svg class="ops-fallback" viewBox="0 0 460 230">
-   <ellipse cx="244" cy="185" rx="173" ry="30" fill="#201c37"/>
+   <ellipse cx="244" cy="185" rx="173" ry="30" fill="#E2E8F0"/>
    <path d="M89 130 245 82l161 43-150 61z" fill="#514864"/>
    <path d="m207 119 61-23 69 9-60 25z" fill="#79778e"/>
    <path d="M210 121l130-13v13l-130 15z" fill="#242839"/>
@@ -76,9 +76,9 @@
    {left:centers.at(-1)+30+'px',opacity:0}
   ], {duration:step*(centers.length+1),delay,fill:'both'});
   glyphs.forEach((letter,index) => letter.animate([
-   {transform:'scale(1)',color:'#f5fbff',textShadow:'none'},
-   {transform:'scale(1.28)',color:'#fffdf0',textShadow:'0 0 5px #fff5ce, 0 0 21px #ffcf79, 0 0 38px #ffad48',offset:.5},
-   {transform:'scale(1)',color:'#fff4d6',textShadow:'0 0 4px #ffe8a6, 0 0 13px #ffc064a8, 0 0 24px #ffab4348'}
+   {transform:'scale(1)',color:'#0F172A',textShadow:'none'},
+   {transform:'scale(1.28)',color:'#059669',textShadow:'0 0 14px #34D39966',offset:.5},
+   {transform:'scale(1)',color:'#0F172A',textShadow:'0 1px 0 #ffffff'}
   ], {duration:step*2,delay:delay+index*step,easing:'ease-in-out',fill:'forwards'}));
  }
 </script>
@@ -86,7 +86,7 @@
  const art = document.querySelector('.art');
  const finance = document.querySelector('.masthead').dataset.scene === 'finance';
  try {
-  const T = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js');
+  const T = await import('./app/static/three/three.module.min.js');
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-5,5,3,-3,.1,80);
   camera.position.set(5.4,6.2,9);

@@ -1,10 +1,12 @@
 """Data & Mapping: upload → choose ONE sheet → confirm columns → preview excluded rows → save for verification."""
 from __future__ import annotations
 
+import hashlib
+
 import pandas as pd
 import streamlit as st
 
-from .. import ingest, sandbox, services
+from .. import autoimport, ingest, samples, sandbox, services
 from ..mapping import DATASETS, default_closed, suggest, validate
 from ..normalize import MappingError, normalize
 from ..values import CURRENCIES
@@ -44,23 +46,124 @@ def lattice_groups(sets: dict) -> list[dict]:
     return groups
 
 
+@st.cache_data(ttl=900, max_entries=8, show_spinner=False)
+def _scan(data: bytes, name: str):
+    return autoimport.scan(data, name)
+
+
+LABEL = {"receivables": "Customer invoices / insurance claims", "payables": "Supplier bills",
+         "cash_plan": "Planned cash (payroll, rent, deposits)", "jobs": "Job / department margins",
+         "pnl": "Profit & loss summary", "collections": "Cash vs insurance / credit collections"}
+
+
+def one_drop(user: dict, ws: dict, role: str) -> None:
+    """Step 1: one dropzone, every sheet and stacked table recognised, one button to apply."""
+    up = st.file_uploader("Drop any Excel (.xlsx) or CSV report from Zoho, QuickBooks, Sage, or Tally",
+                          type=["xlsx", "xlsm", "xls", "csv"], key="onedrop")
+    a, b, c = st.columns(3)
+    a.download_button("Sample clinic workbook (Sage, 4 sheets)", samples.workbook(state.today()),
+                      file_name=samples.FILENAME, on_click="ignore", width="stretch")
+    b.download_button("Sample stacked management report", samples.stacked_report(),
+                      file_name=samples.STACKED_FILENAME, on_click="ignore", width="stretch")
+    c.download_button("Messy garage workbook (fictional)", sandbox.workbook(state.today()),
+                      file_name=sandbox.FILENAME, on_click="ignore", width="stretch")
+    if up is None:
+        return
+    data = up.getvalue()
+    try:
+        with st.spinner("Reading every sheet…"):
+            found = _scan(data, up.name)
+    except ingest.IngestError as exc:
+        st.error(str(exc))
+        return
+    usable = [f for f in found if f.ok]
+    st.markdown(f"**{len(usable)} of {len(found)} table(s) recognised in {esc(up.name)}**")
+    for f in found:
+        if f.ok:
+            r = f.result
+            pill = f'<span class="cv-pill ok">{esc(LABEL[f.dataset])}</span>'
+            body = (f"{len(r.records)} lines used · {len(r.excluded)} left out (headings, totals, closed or unreadable) "
+                    f"· {esc(autoimport.describe(f))}")
+        else:
+            pill = '<span class="cv-pill ref">Not used</span>'
+            body = esc(f.reason)
+        st.markdown(f'<div class="cv-section"><div class="h"><b>{esc(f.where)}</b>{pill}</div>'
+                    + (f"<p>{esc(f.plain)}</p>" if f.plain else "") + f"<p>{body}</p></div>", unsafe_allow_html=True)
+        if f.ok and (f.result.warnings or f.result.problems):
+            with st.expander(f"Check {esc(f.where)}: {len(f.result.warnings)} note(s), {len(f.result.problems)} unreadable row(s)"):
+                for w in f.result.warnings:
+                    st.warning(w)
+                table([{"row": e.row, "reason": "; ".join(e.reasons)} for e in f.result.problems],
+                      {"row": "Sheet row", "reason": "Why it is left out (unknown, not zero)"})
+    if not usable:
+        st.info("Nothing was recognised automatically. Open the Advanced Manual Column Mapper below.")
+        return
+    if not services.can(role, "upload"):
+        st.caption("Your role can upload job cards only: use the Advanced Manual Column Mapper below.")
+        return
+    if st.button("Apply to Decision Desk", type="primary"):
+        def apply():
+            with state.engine().begin() as conn:
+                return services.apply_import(conn, ws["id"], user, data, up.name, usable)
+        out = state.act("apply", apply, fingerprint=[user["id"], hashlib.sha256(data).hexdigest()])
+        if out:
+            st.session_state["applied"] = {"wid": ws["id"], "out": out}
+    applied = st.session_state.get("applied")
+    if isinstance(applied, dict) and applied.get("wid") == ws["id"]:
+        out = applied["out"]
+        live = [o for o in out if o["status"] == "verified"]
+        waiting = [o for o in out if o["status"] != "verified"]
+        if live:
+            st.markdown(f'<div class="cv-banner ok">Applied {len(live)} table(s) to the Decision Desk: '
+                        + esc(", ".join(LABEL[o["dataset"]] for o in live)) + ".</div>", unsafe_allow_html=True)
+        if waiting:
+            st.markdown(f'<div class="cv-banner info">{len(waiting)} table(s) saved and waiting for a second person to verify '
+                        "them (Maker-Checker review is on for this team).</div>", unsafe_allow_html=True)
+            if services.can(role, "settings") and services.can(role, "verify"):
+                if st.button("Turn off review & apply now",
+                             help="For owners who run the books alone. Recorded in the audit trail; turn it back on in Governance."):
+                    def solo():
+                        with state.engine().begin() as conn:
+                            services.update_settings(conn, ws["id"], user, {"maker_checker": False})
+                            for o in waiting:
+                                services.verify_batch(conn, ws["id"], user, o["batch"])
+                        return True
+                    if state.act("solo_apply", solo):
+                        for o in waiting:
+                            o["status"] = "verified"
+                        st.rerun()
+        if live and not waiting:
+            if st.button("Next: Step 2 — Set Cash & Payment Cycle  →", type="primary"):
+                state.go("Decision Desk")
+                st.rerun()
+
+
 def render(user: dict, ws: dict, role: str):
-    st.markdown("### Data & Mapping")
-    st.caption("Your file is read, never edited. Nothing reaches the Decision Desk until you confirm the sheet and the "
-               "column meanings here and an Owner / CFO verifies the upload.")
+    from . import guided
     from .desk_page import load_desk
     with state.engine().begin() as conn:
         _, current, _ = load_desk(conn, ws, False)
-    data_lattice(lattice_groups(current))
-    st.caption("Your verified data in 3D: every cube is one sheet row. Teal rows reach the desk; copper rows could not be read "
-               "and are treated as unknown, never as zero; grey rows were left out by a rule you set (closed, cancelled).")
+    has = any(v is not None for v in current.values())
+    guided.progress(1 if not has else 2, guided.steps_done(ws, has))
+    st.markdown("### Step 1 · Drop your Excel")
+    st.caption("Your file is read, never edited. ClearView finds every sheet — and every table stacked on one sheet — "
+               "skips TOTAL lines so nothing is counted twice, and shows you what it found before anything is applied.")
     allowed = [k for k in DATASETS if services.can(role, "upload") or (k == "jobs" and services.can(role, "upload_jobs"))]
+    if allowed:
+        one_drop(user, ws, role)
     pending_section(user, ws, role)
+    with st.expander("Your verified data, row by row (3D)"):
+        data_lattice(lattice_groups(current))
+        st.caption("Every cube is one sheet row. Emerald rows reach the desk; amber rows could not be read and are treated "
+                   "as unknown, never as zero; grey rows were left out by a rule (closed, cancelled, totals).")
     if not allowed:
         st.info("Your role can view data but not upload it.")
         return
-    st.download_button("Download the messy sample workbook (fictional) to try the mapper", sandbox.workbook(state.today()),
-                       file_name=sandbox.FILENAME, on_click="ignore")
+    with st.expander("Advanced Manual Column Mapper", expanded=False):
+        manual(user, ws, role, allowed)
+
+
+def manual(user: dict, ws: dict, role: str, allowed: list[str]):
     dataset = st.radio("What are you uploading?", allowed, format_func=lambda k: DATASETS[k].label, horizontal=False)
     spec = DATASETS[dataset]
     up = st.file_uploader("Excel or CSV export (Tally, Zoho Books, QuickBooks, SAP or your own sheet)",
@@ -167,10 +270,10 @@ def render(user: dict, ws: dict, role: str):
         st.warning(w)
     data_lattice(lattice_groups({dataset: result}), height=400)
     if result.excluded:
-        with st.expander(f"Rows left out ({len(result.excluded)}) and why", expanded=bool(result.problems)):
-            table([{"row": e.row, "kind": "data problem" if e.kind == "problem" else "rule", "reason": "; ".join(e.reasons),
-                    "raw": ", ".join(f"{k}={v}" for k, v in list(e.raw.items())[:6])} for e in result.excluded],
-                  {"row": "Sheet row", "kind": "Kind", "reason": "Why", "raw": "What the row says"})
+        st.markdown(f"**Rows left out ({len(result.excluded)}) and why**")
+        table([{"row": e.row, "kind": "data problem" if e.kind == "problem" else "rule", "reason": "; ".join(e.reasons),
+                "raw": ", ".join(f"{k}={v}" for k, v in list(e.raw.items())[:6])} for e in result.excluded],
+              {"row": "Sheet row", "kind": "Kind", "reason": "Why", "raw": "What the row says"})
 
     st.markdown("#### 4 · Confirm")
     confirm = st.checkbox(f"I confirm sheet '{sheet_name}' and the column meanings above are right for "

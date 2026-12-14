@@ -210,12 +210,17 @@ def governance(user, ws, role):
         week = d.number_input("'This week' = days", 1, 14, int(s["week_days"]), disabled=not editable)
         horizon = e.number_input("Forecast days", 7, 90, int(s["horizon_days"]), disabled=not editable)
         overdue = f.checkbox("Assume overdue supplier bills are paid today", bool(s["overdue_payables_today"]), disabled=not editable)
+        review = st.toggle("Maker-Checker review: in a team, someone other than the uploader verifies each upload",
+                           bool(s["maker_checker"]), disabled=not editable,
+                           help="Leave on for multi-user teams. Owners who run the books alone can turn it off so "
+                                "“Apply to Decision Desk” promotes data instantly. Every change is in the audit trail.")
         if st.form_submit_button("Save settings", disabled=not editable):
             def save():
                 with state.engine().begin() as conn:
                     services.update_settings(conn, ws["id"], user, {
                         "min_cash_buffer": buffer or None, "margin_floor_pct": floor, "discount_ceiling_pct": ceiling,
-                        "week_days": week, "horizon_days": horizon, "overdue_payables_today": overdue})
+                        "week_days": week, "horizon_days": horizon, "overdue_payables_today": overdue,
+                        "maker_checker": review})
                 return True
             if state.act("settings", save):
                 st.rerun()

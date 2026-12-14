@@ -1,6 +1,6 @@
 """Advanced WebGL graphics (Three.js r170): bloom, physical materials, particle money-flows, labels.
 
-Every scene shares one kit: obsidian #07080A stage, emerald-teal #14B8A6 and burnished-copper #C87D4B,
+Every scene shares one kit: obsidian #F8FAFC stage, emerald-teal #059669 and burnished-copper #D97706,
 ACES tone mapping, a soft studio environment for reflections, Unreal bloom, damped orbit controls,
 click-to-activate scroll zoom (so the page still scrolls), pause when off-screen, reduced-motion support
 and a plain-text fallback when WebGL or the CDN is unavailable. The numbers drawn are the same ones
@@ -12,52 +12,53 @@ import json
 
 import streamlit.components.v1 as components
 
-CDN = "https://cdn.jsdelivr.net/npm/three@0.170.0/"
+# Three.js r170 is vendored under static/three (MIT, see static/three/LICENSE): no network request leaves the app.
+THREE_BASE = "./app/static/three/"
 
 HEAD = """<!doctype html><html><head><meta charset="utf-8">
-<script type="importmap">{"imports":{"three":"%sbuild/three.module.js","three/addons/":"%sexamples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"%sthree.module.min.js","three/addons/":"%saddons/"}}</script>
 <style>
 @font-face{font-family:Inter;src:url(app/static/fonts/inter.woff2) format('woff2');font-weight:100 900}
 @font-face{font-family:Sora;src:url(app/static/fonts/sora.woff2) format('woff2');font-weight:100 800}
-html,body{margin:0;height:100%%;background:#07080A;overflow:hidden;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#E8EEF0;font-feature-settings:'tnum','cv11'}
+html,body{margin:0;height:100%%;background:#F8FAFC;overflow:hidden;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#0F172A;font-feature-settings:'tnum','cv11'}
 .lbl.big,.lbl.teal,.legend b{font-family:Sora,Inter,sans-serif}
 canvas{display:block}
 #wrap{position:absolute;inset:0}
-.tip{position:absolute;pointer-events:none;background:#0d1114f0;border:1px solid #1f4d48;color:#E8EEF0;font-size:12px;
- padding:8px 10px;border-radius:10px;display:none;max-width:280px;line-height:1.5;box-shadow:0 8px 30px #000a;z-index:5}
-.tip b{color:#5EEAD4}.tip .cu{color:#E3A47A}.tip .tl{color:#5EEAD4}.tip .mu{color:#7d8b91}
-.lbl{color:#93A1A8;font-size:10.5px;letter-spacing:.04em;white-space:nowrap;text-shadow:0 1px 6px #000}
-.lbl.big{color:#F3C8A6;font-size:12px;font-weight:700;background:#140d08cc;border:1px solid #C87D4B88;border-radius:8px;padding:3px 8px}
-.lbl.teal{color:#99F6E4;font-size:12px;font-weight:700;background:#06201dcc;border:1px solid #14B8A688;border-radius:8px;padding:3px 8px}
-.legend{position:absolute;right:14px;top:12px;font-size:11.5px;color:#93A1A8;text-align:right;line-height:1.8;z-index:4;pointer-events:none}
+.tip{position:absolute;pointer-events:none;background:#FFFFFFF2;border:1px solid #E2E8F0;color:#0F172A;font-size:12px;
+ padding:8px 10px;border-radius:10px;display:none;max-width:280px;line-height:1.5;box-shadow:0 12px 30px -10px #0F172A40;z-index:5}
+.tip b{color:#059669}.tip .cu{color:#D97706}.tip .tl{color:#059669}.tip .mu{color:#64748B}
+.lbl{color:#64748B;font-size:10.5px;letter-spacing:.04em;white-space:nowrap;text-shadow:0 1px 4px #fff}
+.lbl.big{color:#B45309;font-size:12px;font-weight:700;background:#FFF7EDee;border:1px solid #F59E0B88;border-radius:8px;padding:3px 8px}
+.lbl.teal{color:#047857;font-size:12px;font-weight:700;background:#ECFDF5ee;border:1px solid #05966988;border-radius:8px;padding:3px 8px}
+.legend{position:absolute;right:14px;top:12px;font-size:11.5px;color:#64748B;text-align:right;line-height:1.8;z-index:4;pointer-events:none}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 6px -1px 0;vertical-align:baseline}
-.hint{position:absolute;left:14px;bottom:10px;font-size:11.5px;color:#6b7a80;z-index:4;pointer-events:none;transition:opacity .4s}
+.hint{position:absolute;left:14px;bottom:10px;font-size:11.5px;color:#94A3B8;z-index:4;pointer-events:none;transition:opacity .4s}
 .gate{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;padding-bottom:40px;cursor:pointer;z-index:6;
- background:linear-gradient(transparent 62%%,#07080Aaa)}
-.gate span{border:1px solid #14B8A6;border-radius:999px;padding:7px 15px;background:#07080Add;font-size:13px;color:#CCFBF1;
- box-shadow:0 0 24px #14B8A644}
+ background:linear-gradient(transparent 62%%,#F8FAFCaa)}
+.gate span{border:1px solid #059669;border-radius:999px;padding:7px 15px;background:#FFFFFFee;font-size:13px;color:#065F46;
+ box-shadow:0 0 24px #05966933}
 .slab{min-width:150px;font-family:Inter,sans-serif;pointer-events:none}
 .slab.l .in{text-align:right;transform:translateX(-50%%)} .slab.r .in{transform:translateX(50%%)}
-.slab small{display:block;color:#93A1A8;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase}
-.slab b{display:block;font-family:Sora,Inter,sans-serif;font-size:16px;font-weight:600;color:#99F6E4;letter-spacing:-.02em;text-shadow:0 0 18px #14B8A666}
-.slab b.alert{color:#F3C8A6;text-shadow:0 0 18px #C87D4B66} .slab b.muted{color:#C3CDD2;text-shadow:none}
-.slab em{display:block;color:#7d8b91;font-size:11px;font-style:normal;max-width:240px;white-space:normal}
-.tip code{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#99F6E4}
+.slab small{display:block;color:#64748B;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase}
+.slab b{display:block;font-family:Sora,Inter,sans-serif;font-size:16px;font-weight:600;color:#047857;letter-spacing:-.02em;text-shadow:0 0 18px #05966933}
+.slab b.alert{color:#B45309;text-shadow:0 0 18px #D9770633} .slab b.muted{color:#475569;text-shadow:none}
+.slab em{display:block;color:#64748B;font-size:11px;font-style:normal;max-width:240px;white-space:normal}
+.tip code{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#047857}
 @font-face{font-family:'JetBrains Mono';src:url(app/static/fonts/jetbrains-mono.woff2) format('woff2');font-weight:100 800}
-.hud{position:absolute;left:16px;top:14px;z-index:4;pointer-events:none;font-family:Inter,sans-serif;background:linear-gradient(160deg,#0b1215ee,#07080Acc);border:1px solid #1f4d48;border-radius:14px;padding:12px 14px;min-width:230px;box-shadow:0 18px 40px -20px #14B8A688;backdrop-filter:blur(6px)}
-.hud .k{color:#14B8A6;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
-.hud .row{display:flex;justify-content:space-between;gap:16px;margin-top:6px;color:#93A1A8;font-size:12px}
-.hud .row b{font-family:Sora,Inter,sans-serif;color:#E8EEF0;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
-.hud .row b.cu{color:#F3C8A6} .hud .last{margin-top:8px;color:#6b7a80;font-size:11px}
-.runtrack{position:absolute;left:16px;right:16px;bottom:12px;height:3px;background:#12191c;border-radius:3px;z-index:4;pointer-events:none}
-.runtrack i{display:block;height:100%%;width:0;background:linear-gradient(90deg,#14B8A6,#5EEAD4);border-radius:3px;box-shadow:0 0 12px #14B8A6}
+.hud{position:absolute;left:16px;top:14px;z-index:4;pointer-events:none;font-family:Inter,sans-serif;background:linear-gradient(160deg,#FFFFFFF0,#FFFFFFdd);border:1px solid #E2E8F0;border-radius:14px;padding:12px 14px;min-width:230px;box-shadow:0 18px 40px -20px #05966988;backdrop-filter:blur(6px)}
+.hud .k{color:#059669;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
+.hud .row{display:flex;justify-content:space-between;gap:16px;margin-top:6px;color:#64748B;font-size:12px}
+.hud .row b{font-family:Sora,Inter,sans-serif;color:#0F172A;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.hud .row b.cu{color:#B45309} .hud .last{margin-top:8px;color:#94A3B8;font-size:11px}
+.runtrack{position:absolute;left:16px;right:16px;bottom:12px;height:3px;background:#E2E8F0;border-radius:3px;z-index:4;pointer-events:none}
+.runtrack i{display:block;height:100%%;width:0;background:linear-gradient(90deg,#059669,#059669);border-radius:3px;box-shadow:0 0 12px #059669}
 @media (max-width:620px){.legend{display:none}.hud{min-width:0;left:10px;top:10px;padding:9px 11px}.hud .row{gap:10px;font-size:11px}.hud .row b{font-size:12.5px}.hint{display:none}}
-.fallback{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#93A1A8;font-size:13px;text-align:center;padding:20px}
+.fallback{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#64748B;font-size:13px;text-align:center;padding:20px}
 </style></head><body><div id="wrap"></div><div class="tip" id="tip"></div>
 <div class="fallback" id="fallback">3D view unavailable on this device. The chart and tables show the same numbers.</div>
 <script>setTimeout(()=>{if(!window.__cv3d){document.getElementById('fallback').style.display='flex';
  const g=document.querySelector('.gate'); if(g) g.style.display='none';}},9000);</script>
-""" % (CDN, CDN)
+""" % (THREE_BASE, THREE_BASE)
 
 KIT = r"""
 import * as THREE from 'three';
@@ -70,7 +71,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-const TEAL = new THREE.Color('#14B8A6'), COPPER = new THREE.Color('#C87D4B'), OBS = new THREE.Color('#07080A');
+const TEAL = new THREE.Color('#059669'), COPPER = new THREE.Color('#D97706'), OBS = new THREE.Color('#F8FAFC');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wrap = document.getElementById('wrap'), tip = document.getElementById('tip');
 
@@ -88,13 +89,13 @@ function stage({fov=38, bloom=.62, fog=[30,80], controls=true, gate=true}={}) {
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .35;
   const camera = new THREE.PerspectiveCamera(fov, 1, .1, 300);
-  scene.add(new THREE.HemisphereLight(0x9ff5ea, 0x1a0f08, .35));
+  scene.add(new THREE.HemisphereLight(0x34D399, 0xFDE7C2, .35));
   const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(10, 18, 12); scene.add(key);
-  const rim = new THREE.DirectionalLight(0xC87D4B, .9); rim.position.set(-14, 8, -10); scene.add(rim);
-  const fill = new THREE.DirectionalLight(0x14B8A6, .6); fill.position.set(14, 4, 8); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xD97706, .9); rim.position.set(-14, 8, -10); scene.add(rim);
+  const fill = new THREE.DirectionalLight(0x059669, .6); fill.position.set(14, 4, 8); scene.add(fill);
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), bloom, .7, .18);
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), bloom * .18, .5, .82);
   composer.addPass(bloomPass); composer.addPass(new OutputPass());
   let orbit = null;
   if (controls) {
@@ -147,7 +148,7 @@ function dotTexture() {
 
 function floorDisc(scene, radius) {
   const disc = new THREE.Mesh(new THREE.CircleGeometry(radius, 96),
-    new THREE.MeshStandardMaterial({color:0x080a0c, metalness:.35, roughness:.72}));
+    new THREE.MeshStandardMaterial({color:0xF1F5F9, metalness:.35, roughness:.72}));
   disc.rotation.x = -Math.PI/2; scene.add(disc);
   const ringMat = new THREE.MeshBasicMaterial({color:TEAL, transparent:true, opacity:.10});
   for (let r = 3; r < radius; r += 3) {
@@ -258,7 +259,7 @@ flows.forEach((f, k) => { for (let j = 0; j < per; j++) { const q = k*per + j; s
 const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
 pg.setAttribute('color', new THREE.BufferAttribute(col, 3));
 const motes = new THREE.Points(pg, new THREE.PointsMaterial({size:.16, map:dotTexture(), vertexColors:true, transparent:true,
-  depthWrite:false, blending:THREE.AdditiveBlending, sizeAttenuation:true}));
+  depthWrite:false, blending:THREE.NormalBlending, sizeAttenuation:true}));
 scene.add(motes);
 
 // Labels: dates every 5 days, lowest point.
@@ -326,7 +327,7 @@ const floorRing = new THREE.Mesh(new THREE.TorusGeometry(R, .035, 12, 160), new 
 floorRing.rotation.x = Math.PI/2; floorRing.position.y = Y(D.floor); scene.add(floorRing);
 label(`Margin floor ${D.floor}%`, 'big', new THREE.Vector3(R + .4, Y(D.floor) + .3, 0));
 const shell = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, H, 64, 1, true),
-  new THREE.MeshPhysicalMaterial({color:0x0e1416, metalness:0, roughness:.05, transmission:.9, thickness:.6, transparent:true, opacity:.35, side:THREE.DoubleSide}));
+  new THREE.MeshPhysicalMaterial({color:0xE2E8F0, metalness:0, roughness:.05, transmission:.9, thickness:.6, transparent:true, opacity:.35, side:THREE.DoubleSide}));
 shell.position.y = H/2; scene.add(shell);
 const overall = D.overall ?? 0, ok = overall >= D.floor;
 const liquid = new THREE.Mesh(new THREE.CylinderGeometry(.9, .9, 1, 64), new THREE.MeshPhysicalMaterial({color:(ok?TEAL:COPPER).clone().multiplyScalar(.7),
@@ -336,7 +337,7 @@ label(D.overall === null ? 'No usable jobs' : `Overall ${overall}%`, ok ? 'teal'
 S.picker(hits, u => `<b>${esc(u.j.ref)}</b> · ${esc(u.j.category || '')}<br>Margin <b>${u.j.margin}%</b> (computed)` +
   (u.j.typed !== null ? `<br>Typed in sheet: ${u.j.typed}%` : '') +
   `<br>Revenue ${fmt(u.j.revenue)} · Cost ${fmt(u.j.cost)}` + (u.below ? `<br><span class="cu">Below your ${D.floor}% floor</span>` : '') +
-  `<br><span style="color:#93A1A8">${esc(u.j.source)} · row ${u.j.row}</span>`);
+  `<br><span style="color:#64748B">${esc(u.j.source)} · row ${u.j.row}</span>`);
 camera.position.set(11, 7.5, 14.5); S.orbit.target.set(0, H*.3, 0); S.orbit.autoRotateSpeed = .8;
 const ease = t => 1 - Math.pow(1 - t, 3);
 S.loop(t => {
@@ -377,7 +378,7 @@ for (let t = 0; t < tiles; t++) {
 }
 const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
 const pts = new THREE.Points(g, new THREE.PointsMaterial({size:.16, map:dotTexture(), vertexColors:true, transparent:true, depthWrite:false,
-  blending:THREE.AdditiveBlending})); scene.add(pts);
+  blending:THREE.NormalBlending})); scene.add(pts);
 // Faint tile frames that fade as the data leaves them.
 const frames = [];
 for (let t = 0; t < tiles; t++) {
@@ -429,7 +430,7 @@ const okMat = new THREE.MeshPhysicalMaterial({color:TEAL.clone().multiplyScalar(
   metalness:.4, roughness:.15, clearcoat:1, clearcoatRoughness:.1});
 const badMat = new THREE.MeshPhysicalMaterial({color:COPPER.clone().multiplyScalar(.7), emissive:COPPER, emissiveIntensity:.55,
   metalness:.4, roughness:.2, clearcoat:1});
-const ruleMat = new THREE.MeshPhysicalMaterial({color:0x2a3338, emissive:0x93A1A8, emissiveIntensity:.08, metalness:.3, roughness:.4,
+const ruleMat = new THREE.MeshPhysicalMaterial({color:0xCBD5E1, emissive:0x64748B, emissiveIntensity:.08, metalness:.3, roughness:.4,
   transparent:true, opacity:.55});
 const slotMat = new THREE.LineBasicMaterial({color:COPPER, transparent:true, opacity:.55});
 const boxes = [], hits = [];
@@ -448,7 +449,7 @@ G.forEach((g, gi) => {
       // Excluded rows hover outside the tower, tethered to the slot they would have filled.
       const a = (boxes.length * 2.399) % (Math.PI*2);
       target = new THREE.Vector3(cx + 1.5 + Math.cos(a)*.45, home.y + .6 + Math.sin(a)*.45, 1.1 + Math.sin(a*1.7)*.45);
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([home, target]), r.kind === 'problem' ? slotMat : new THREE.LineBasicMaterial({color:0x56646b, transparent:true, opacity:.35}));
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([home, target]), r.kind === 'problem' ? slotMat : new THREE.LineBasicMaterial({color:0x94A3B8, transparent:true, opacity:.35}));
       scene.add(line);
       const ghost = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(cube, cube, cube)), line.material);
       ghost.position.copy(home); scene.add(ghost);
@@ -490,10 +491,10 @@ floorDisc(scene, 16);
 const slabs = [], hits = [];
 const w = 7.2, d = 4.6, n = D.slabs.length;
 D.slabs.forEach((sl, i) => {
-  const c = sl.tone === 'alert' ? COPPER : (sl.tone === 'muted' ? new THREE.Color('#93A1A8') : TEAL);
+  const c = sl.tone === 'alert' ? COPPER : (sl.tone === 'muted' ? new THREE.Color('#64748B') : TEAL);
   const g = new THREE.Group();
   const glass = new THREE.Mesh(new RoundedBoxGeometry(w, .12, d, 3, .05), new THREE.MeshPhysicalMaterial({
-    color:0x0d1316, metalness:.2, roughness:.08, transmission:.55, thickness:.4, clearcoat:1, clearcoatRoughness:.06,
+    color:0xE2E8F0, metalness:.2, roughness:.08, transmission:.55, thickness:.4, clearcoat:1, clearcoatRoughness:.06,
     transparent:true, opacity:.82, emissive:c, emissiveIntensity:.05}));
   glass.userData = {tip:true, sl, i};
   g.add(glass); hits.push(glass);
@@ -543,7 +544,7 @@ const geo = new RoundedBoxGeometry(.78, .34, .46, 2, .06);
 const mats = {
   data: new THREE.MeshPhysicalMaterial({color:TEAL.clone().multiplyScalar(.5), emissive:TEAL, emissiveIntensity:.2, metalness:.5, roughness:.15, clearcoat:1}),
   control: new THREE.MeshPhysicalMaterial({color:COPPER.clone().multiplyScalar(.6), emissive:COPPER, emissiveIntensity:.3, metalness:.5, roughness:.18, clearcoat:1}),
-  other: new THREE.MeshPhysicalMaterial({color:0x3a4a50, emissive:0x99F6E4, emissiveIntensity:.06, metalness:.6, roughness:.25, clearcoat:1}),
+  other: new THREE.MeshPhysicalMaterial({color:0xCBD5E1, emissive:0x10B981, emissiveIntensity:.06, metalness:.6, roughness:.25, clearcoat:1}),
   broken: new THREE.MeshPhysicalMaterial({color:0x5a1d10, emissive:0xff5a36, emissiveIntensity:.8, metalness:.3, roughness:.3})};
 E.forEach((e, i) => {
   const a = i*step, p = new THREE.Vector3(Math.cos(a)*rad, .5 + i*rise, Math.sin(a)*rad);
@@ -560,11 +561,11 @@ if (n > 1) {
     new THREE.MeshBasicMaterial({color: D.breakAt < 0 ? TEAL.clone().multiplyScalar(1.5) : COPPER.clone().multiplyScalar(1.5), transparent:true, opacity:.8}));
   scene.add(tube);
   // A verification pulse runs up the chain, re-checking each link.
-  const pulse = new THREE.Sprite(new THREE.SpriteMaterial({map:dotTexture(), color:0xCCFBF1, blending:THREE.AdditiveBlending, depthWrite:false}));
+  const pulse = new THREE.Sprite(new THREE.SpriteMaterial({map:dotTexture(), color:0x10B981, blending:THREE.NormalBlending, depthWrite:false}));
   pulse.scale.setScalar(.42); scene.add(pulse); S.pulse = {pulse, curve, okLen};
 }
 const core = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, n*rise + 1.4, 48, 1, true),
-  new THREE.MeshPhysicalMaterial({color:0x0b1716, transmission:.7, roughness:.05, thickness:.6, transparent:true, opacity:.4, side:THREE.DoubleSide}));
+  new THREE.MeshPhysicalMaterial({color:0xE2E8F0, transmission:.7, roughness:.05, thickness:.6, transparent:true, opacity:.4, side:THREE.DoubleSide}));
 core.position.y = (n*rise + 1.4)/2; scene.add(core);
 label(D.verdict, D.breakAt < 0 ? 'teal' : 'big', new THREE.Vector3(0, n*rise + 1.6, 0));
 const top = n*rise + 1;
@@ -587,8 +588,8 @@ const S = stage({fov:30, bloom:.42, fog:[40,120], controls:false, gate:false});
 const {scene, camera, label} = S;
 // The masthead's delivery set, rebuilt in the same flat-shaded style, then followed down the road.
 const M = (c, r=.62, m=.06) => new THREE.MeshStandardMaterial({color:c, roughness:r, metalness:m});
-const ink = M(0x24344a), white = M(0xb9c4c6, .7), cab = M(0x2f9a83), metal = M(0xb1c2cc,.34,.45), rubber = M(0x202331);
-const carton = M(0xbb8251), tape = M(0xe5bf86), slate = M(0x514864), slateDk = M(0x2b2740);
+const ink = M(0xDBEAFE), white = M(0x475569, .7), cab = M(0x2f9a83), metal = M(0x475569,.34,.45), rubber = M(0xE2E8F0);
+const carton = M(0xbb8251), tape = M(0xe5bf86), slate = M(0x514864), slateDk = M(0xE2E8F0);
 function box(parent, mat, x, y, z, w, h, d) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; }
 function grp(parent, x, y, z) { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; }
 function parcel(parent, x, y, z, s) { const g = grp(parent, x, y, z);
@@ -614,15 +615,15 @@ const tail = new THREE.Mesh(new THREE.BoxGeometry(.02, .08, .7), new THREE.MeshB
 
 // Road out of the set, one gate per job in date order.
 const J = D.jobs, gap = 5.2, x1 = 6.5, roadEnd = x1 + Math.max(1, J.length)*gap + 8;
-const road = new THREE.Mesh(new THREE.PlaneGeometry(roadEnd - 3.4, 3.2), new THREE.MeshStandardMaterial({color:0x0c1013, roughness:.85, metalness:.2}));
+const road = new THREE.Mesh(new THREE.PlaneGeometry(roadEnd - 3.4, 3.2), new THREE.MeshStandardMaterial({color:0xEEF2F6, roughness:.85, metalness:.2}));
 road.rotation.x = -Math.PI/2; road.position.set((roadEnd + 3.4)/2, -.015, 1.39); scene.add(road);
 for (const z of [-.2, 2.98]) { const e = new THREE.Mesh(new THREE.BoxGeometry(roadEnd - 3.4, .02, .04), new THREE.MeshBasicMaterial({color:TEAL.clone().multiplyScalar(1.3)}));
   e.position.set((roadEnd + 3.4)/2, 0, z); scene.add(e); }
-const dashGeo = new THREE.BoxGeometry(.9, .012, .07), dashMat = new THREE.MeshBasicMaterial({color:0x56646b});
+const dashGeo = new THREE.BoxGeometry(.9, .012, .07), dashMat = new THREE.MeshBasicMaterial({color:0x94A3B8});
 for (let x = 4.2; x < roadEnd; x += 2) { const d = new THREE.Mesh(dashGeo, dashMat); d.position.set(x, 0, 1.39); scene.add(d); }
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({color:0x07090b, roughness:1}));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({color:0xF1F5F9, roughness:1}));
 ground.rotation.x = -Math.PI/2; ground.position.y = -.5; scene.add(ground);
-const grid = new THREE.GridHelper(600, 300, 0x14B8A6, 0x14B8A6); grid.material.transparent = true; grid.material.opacity = .05; grid.position.y = -.49; scene.add(grid);
+const grid = new THREE.GridHelper(600, 300, 0x059669, 0x059669); grid.material.transparent = true; grid.material.opacity = .05; grid.position.y = -.49; scene.add(grid);
 
 const gates = [], hits = [];
 J.forEach((j, i) => {
@@ -684,7 +685,7 @@ S.loop(t => {
     const passed = truck.position.x > g.x + .2;
     if (passed) k++;
     if (passed && !g.passed) { g.flash = 1;
-      for (let c = 0; c < 6; c++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:coinTex, color:g.j.margin < D.floor ? 0xE3A47A : 0x99F6E4, blending:THREE.AdditiveBlending, depthWrite:false}));
+      for (let c = 0; c < 6; c++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:coinTex, color:g.j.margin < D.floor ? 0xF59E0B : 0x10B981, blending:THREE.NormalBlending, depthWrite:false}));
         sp.position.set(g.x + (Math.random()-.5)*.8, 1, 1.39 + (Math.random()-.5)*2); sp.scale.setScalar(.25); sp.userData.v = .02 + Math.random()*.03; scene.add(sp); coins.push(sp); } }
     g.passed = passed;
     const ahead = g.x - truck.position.x; g.tag.visible = ahead > -4 && ahead < 15;
@@ -712,9 +713,9 @@ def _html(body: str, data: dict, overlay: str = "") -> str:
     return HEAD + overlay + '<script type="module">' + KIT + body.replace("__DATA__", payload) + "</script></body></html>"
 
 
-LEGEND = ('<div class="legend"><span><i style="background:#14B8A6;box-shadow:0 0 8px #14B8A6"></i>balance at or above buffer</span><br>'
-          '<span><i style="background:#C87D4B;box-shadow:0 0 8px #C87D4B"></i>below your buffer</span><br>'
-          '<span><i style="background:#5EEAD4"></i>money in &nbsp;<i style="background:#E3A47A"></i>money out</span>__EXTRA__</div>'
+LEGEND = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>balance at or above buffer</span><br>'
+          '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>below your buffer</span><br>'
+          '<span><i style="background:#059669"></i>money in &nbsp;<i style="background:#D97706"></i>money out</span>__EXTRA__</div>'
           '<div class="hint">Hover a column for the day and its source rows</div>')
 
 
@@ -729,7 +730,7 @@ def _days(fc) -> list[dict]:
 def cash_sculpture(fc, compare=None, height: int = 520):
     data = {"days": _days(fc), "buffer": None if fc.buffer is None else float(fc.buffer), "currency": fc.currency,
             "compare": [{"balance": float(d.balance)} for d in compare.days] if compare is not None else None}
-    extra = "<br><span><i style=\"background:none;border:1px solid #C87D4B\"></i>tested decision</span>" if compare is not None else ""
+    extra = "<br><span><i style=\"background:none;border:1px solid #D97706\"></i>tested decision</span>" if compare is not None else ""
     components.html(_html(CASH, data, LEGEND.replace("__EXTRA__", extra)), height=height)
 
 
@@ -739,8 +740,8 @@ def margin_crown(rows: list[dict], floor: float, overall, height: int = 500):
              "revenue": float(r["revenue"]), "cost": float(r["cost"]), "source": r["source"], "row": r["row"]} for r in rows]
     data = {"jobs": jobs, "floor": float(floor), "overall": None if overall is None else float(overall),
             "maxRevenue": max([j["revenue"] for j in jobs] or [1])}
-    legend = ('<div class="legend"><span><i style="background:#14B8A6;box-shadow:0 0 8px #14B8A6"></i>job at or above floor</span><br>'
-              '<span><i style="background:#C87D4B;box-shadow:0 0 8px #C87D4B"></i>below your margin floor</span><br>'
+    legend = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>job at or above floor</span><br>'
+              '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>below your margin floor</span><br>'
               '<span>height = computed margin · width = revenue</span></div>'
               '<div class="hint">Hover a shard for the job and its source row</div>')
     components.html(_html(CROWN, data, legend), height=height)
@@ -766,17 +767,17 @@ def data_lattice(groups: list[dict], height: int = 460):
         out.append({"name": g["name"], "source": g["source"], "rows": shown, "more": len(rows) - len(shown),
                     "ok": sum(1 for r in rows if r["ok"]), "problems": sum(1 for r in rows if r.get("kind") == "problem"),
                     "rules": sum(1 for r in rows if not r["ok"] and r.get("kind") != "problem")})
-    legend = ('<div class="legend"><span><i style="background:#14B8A6;box-shadow:0 0 8px #14B8A6"></i>row used on the desk</span><br>'
-              '<span><i style="background:#C87D4B;box-shadow:0 0 8px #C87D4B"></i>left out: unreadable (unknown, not zero)</span><br>'
-              '<span><i style="background:#56646b"></i>left out by rule (closed, cancelled, nothing due)</span></div>'
+    legend = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>row used on the desk</span><br>'
+              '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>left out: unreadable (unknown, not zero)</span><br>'
+              '<span><i style="background:#94A3B8"></i>left out by rule (closed, cancelled, nothing due)</span></div>'
               '<div class="hint">Hover a cube for its sheet row and why</div>')
     components.html(_html(LATTICE, {"groups": out}, legend), height=height)
 
 
 def report_stack(title: str, slabs: list[dict], height: int = 480):
     """Exploded view of the management pack: one glass slab per section, each carrying its real figure."""
-    legend = ('<div class="legend"><span><i style="background:#14B8A6;box-shadow:0 0 8px #14B8A6"></i>on track</span><br>'
-              '<span><i style="background:#C87D4B;box-shadow:0 0 8px #C87D4B"></i>needs attention</span></div>'
+    legend = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>on track</span><br>'
+              '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>needs attention</span></div>'
               '<div class="hint">Scroll to open the pack · hover a layer to lift it</div>')
     components.html(_html(REPORT, {"title": title, "slabs": slabs}, legend), height=height)
 
@@ -796,8 +797,8 @@ def audit_helix(log: list[dict], ok: bool, verdict: str, break_id: int | None = 
     brk = -1
     if not ok and break_id is not None:
         brk = next((i for i, e in enumerate(entries) if e["id"] >= break_id), -1)
-    legend = ('<div class="legend"><span><i style="background:#14B8A6;box-shadow:0 0 8px #14B8A6"></i>data: upload, verify, test</span><br>'
-              '<span><i style="background:#C87D4B;box-shadow:0 0 8px #C87D4B"></i>control: revert, freeze, sign-off, settings</span><br>'
+    legend = ('<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>data: upload, verify, test</span><br>'
+              '<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>control: revert, freeze, sign-off, settings</span><br>'
               '<span>each block hashes the one before it</span></div>'
               '<div class="hint">Hover a block for who did what, when</div>')
     components.html(_html(CHAIN, {"entries": entries, "verdict": verdict, "breakAt": brk}, legend), height=height)
@@ -816,8 +817,8 @@ def delivery_run(rows: list[dict], floor: float, currency: str = "AED", height: 
                f'<div class="row"><span>Revenue so far</span><b data-k="rev">{currency} 0</b></div>'
                '<div class="row"><span>Margin so far</span><b data-k="margin">—</b></div>'
                '<div class="last" data-k="last"></div></div>'
-               '<div class="legend"><span><i style="background:#14B8A6;box-shadow:0 0 8px #14B8A6"></i>job at or above floor</span><br>'
-               f'<span><i style="background:#C87D4B;box-shadow:0 0 8px #C87D4B"></i>below your {floor:g}% floor</span><br>'
+               '<div class="legend"><span><i style="background:#059669;box-shadow:0 0 8px #059669"></i>job at or above floor</span><br>'
+               f'<span><i style="background:#D97706;box-shadow:0 0 8px #D97706"></i>below your {floor:g}% floor</span><br>'
                '<span>gate height = computed margin</span></div>'
                '<div class="runtrack"><i id="runbar"></i></div>')
     components.html(_html(DELIVERY, {"jobs": jobs, "floor": float(floor), "currency": currency}, overlay), height=height)

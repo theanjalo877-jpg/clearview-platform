@@ -1,5 +1,5 @@
 # ClearView runtime. Ranges are tested on Python 3.11, 3.12 and 3.13.
-streamlit>=1.50,<2.0
+streamlit>=1.67,<2.0
 pandas>=2.2,<4.0
 numpy>=1.26,<3.0
 plotly>=5.24,<8.0

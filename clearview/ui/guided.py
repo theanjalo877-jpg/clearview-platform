@@ -1,0 +1,78 @@
+"""The guided path a busy owner follows: drop the Excel → set cash & payment cycle → read the executive answer."""
+from __future__ import annotations
+
+import streamlit as st
+
+from ..verdict import aed
+from .theme import esc
+
+STEPS = (("Step 1: Drop Your Excel", "Any Zoho, QuickBooks, Sage or Tally export"),
+         ("Step 2: Set Cash & Payment Cycle", "Today's bank balance and how customers pay"),
+         ("Step 3: Executive Decision Desk", "Profit vs cash timing, in plain words"))
+
+
+def progress(now: int, done: set[int] | None = None) -> None:
+    """3-step guided progress bar. `now` is 1–3; `done` the steps already complete."""
+    done = done or set()
+    cells = []
+    for i, (title, sub) in enumerate(STEPS, 1):
+        cls = "done" if i in done else ("now" if i == now else "")
+        mark = "✓" if i in done else str(i)
+        cells.append(f'<div class="s {cls}"><span class="dot">{mark}</span><div><b>{esc(title)}</b>'
+                     f'<small>{esc(sub)}</small></div></div>')
+    st.markdown(f'<div class="cv-progress" role="list" aria-label="Guided steps">{"".join(cells)}</div>',
+                unsafe_allow_html=True)
+
+
+def steps_done(ws: dict, has_data: bool) -> set[int]:
+    done = set()
+    if has_data:
+        done.add(1)
+    s = ws.get("settings_json") or {}
+    if ws.get("opening_balance") is not None and s.get("collection_cycle"):
+        done.add(2)
+    return done
+
+
+def _rows(items: list[dict]) -> str:
+    out = []
+    for i in items:
+        value = "—" if i.get("value") is None else aed(i["value"])
+        out.append(f'<div class="r"><span>{esc(i["label"])}<small>{esc(i.get("source", ""))}</small></span>'
+                   f'<b>{esc(value)}</b></div>')
+    return "".join(out)
+
+
+def trust_panel(v) -> str:
+    """Confirmed file figures · your inputs · cycle timing assumptions (HTML)."""
+    facts = _rows(v.confirmed) or '<div class="t">No figures confirmed from a file yet.</div>'
+    inputs = _rows(v.inputs)
+    assumptions = "".join(f'<div class="t"><b>{esc(a["label"])}</b> — {esc(a["text"])}</div>' for a in v.assumptions) or (
+        '<div class="t">None. Every timing shown comes from dates written in your file.</div>')
+    return (f'<div class="cv-trust"><div class="g f"><h5>Confirmed file figures</h5>{facts}</div>'
+            f'<div class="g i"><h5>Your inputs</h5>{inputs}</div>'
+            f'<div class="g a"><h5>Cycle timing assumptions</h5>{assumptions}</div></div>')
+
+
+def verdict_card(v) -> None:
+    if v is None:
+        return
+    profit_cls = "am" if v.profit is not None and v.profit < 0 else "em"
+    profit = aed(v.profit, sign=True) if v.profit is not None else "Not yet known"
+    profit_d = (f"{esc(v.profit_status)} · {v.margin_pct}% margin on {esc(aed(v.revenue))} revenue" if v.revenue and v.margin_pct is not None
+                else esc(v.profit_source or "Add a P&L or job-costing sheet"))
+    awaiting = aed(v.awaiting) if v.awaiting else "—"
+    if v.awaiting:
+        timing_d = f"Awaiting {esc(v.awaiting_note)}" + (" · dates from your file" if v.awaiting_dated else
+                                                         " · timing is a cycle assumption (see below)")
+    else:
+        timing_d = "No open claims or pending amounts confirmed yet"
+    if v.buffer is not None:
+        timing_d += f" · keep a {esc(aed(v.buffer))} buffer" + (" for upcoming payroll" if v.payroll else "")
+    st.markdown(
+        f'<div class="cv-verdict {esc(v.tone)}" data-testid="cv-verdict"><div class="k">Executive verdict</div>'
+        f'<h3>{esc(v.headline)}</h3><div class="pair">'
+        f'<div class="cell"><div class="l">{esc(v.profit_label)}</div><div class="n {profit_cls}">{esc(profit)}</div>'
+        f'<div class="d">{profit_d}</div></div>'
+        f'<div class="cell"><div class="l">Cash timing</div><div class="n co">{esc(awaiting)}</div><div class="d">{timing_d}</div></div>'
+        f'</div><div class="line">{esc(v.summary)}</div>{trust_panel(v)}</div>', unsafe_allow_html=True)

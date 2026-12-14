@@ -1,4 +1,4 @@
-"""Obsidian / emerald-teal / burnished-copper look, and small rendering helpers."""
+"""Boardroom light look (alabaster, obsidian navy, emerald / cobalt / amber), and small rendering helpers."""
 from __future__ import annotations
 
 import html
@@ -8,60 +8,114 @@ from decimal import Decimal
 import pandas as pd
 import streamlit as st
 
-OBSIDIAN, TEAL, COPPER = "#07080A", "#14B8A6", "#C87D4B"
-INK, MUTED, PANEL, LINE = "#E8EEF0", "#93A1A8", "#0E1114", "#1C2228"
-SEVERITY = {"alert": ("Needs attention", COPPER), "watch": ("Watch", "#E0B062"), "ok": ("On track", TEAL),
+# Boardroom light: alabaster and white surfaces, obsidian-navy text. Meaning is carried by colour, always the same:
+# emerald = confirmed inflows and profit · cobalt = delayed insurance / credit receivables · amber = payroll and bills.
+NAVY, WHITE, ALABASTER = "#0F172A", "#FFFFFF", "#F8FAFC"
+EMERALD, COBALT, AMBER = "#059669", "#2563EB", "#D97706"
+OBSIDIAN, TEAL, COPPER = ALABASTER, EMERALD, AMBER          # older names, kept for existing callers
+INK, MUTED, PANEL, LINE = NAVY, "#64748B", WHITE, "#E2E8F0"
+SEVERITY = {"alert": ("Needs attention", AMBER), "watch": ("Watch", "#B45309"), "ok": ("On track", EMERALD),
             "unknown": ("Not enough data", MUTED)}
 
 CSS = f"""
 <style>
-:root{{--ob:{OBSIDIAN};--teal:{TEAL};--cu:{COPPER};--ink:{INK};--muted:{MUTED};--panel:{PANEL};--line:{LINE}}}
-.stApp{{background:radial-gradient(1200px 600px at 85% -10%,#0f2a28 0%,transparent 60%),var(--ob)}}
+:root{{--navy:{NAVY};--em:{EMERALD};--co:{COBALT};--am:{AMBER};--ink:{INK};--muted:{MUTED};--panel:{PANEL};--line:{LINE};
+  --alab:{ALABASTER};--teal:{EMERALD};--cu:{AMBER}}}
+.stApp{{background:radial-gradient(1100px 520px at 88% -12%,#E0ECFF 0%,transparent 62%),
+  radial-gradient(900px 480px at -10% 8%,#E6F6EF 0%,transparent 60%),var(--alab);color:var(--ink)}}
 .block-container{{padding-top:1.2rem;max-width:1240px}}
-h1,h2,h3,h4,h5,.cv-hero h2{{font-family:Sora,Inter,sans-serif!important;letter-spacing:-.025em;font-weight:650}}
+h1,h2,h3,h4,h5,.cv-hero h2{{font-family:Sora,Inter,sans-serif!important;letter-spacing:-.025em;font-weight:650;color:var(--navy)}}
 html,body,.stApp,.stMarkdown,button,input,textarea,select{{font-feature-settings:"cv11","ss01","ss03";-webkit-font-smoothing:antialiased}}
-.cv-kpi .v,.cv-badge .pct,[data-testid="stMetricValue"]{{font-family:Sora,Inter,sans-serif!important;font-variant-numeric:tabular-nums;letter-spacing:-.03em}}
+.cv-kpi .v,.cv-badge .pct,[data-testid="stMetricValue"],.cv-num{{font-family:Sora,Inter,sans-serif!important;
+  font-variant-numeric:tabular-nums;letter-spacing:-.03em}}
 [data-testid="stMetricValue"]{{font-weight:600}}
 [data-testid="stMetricLabel"] p,.cv-kpi .t,.cv-steps b{{font-family:Inter,sans-serif;letter-spacing:.08em}}
 code,.cv-hash{{font-family:'JetBrains Mono',monospace!important;font-size:.86em}}
 [dir="rtl"]{{font-family:'IBM Plex Sans Arabic',Inter,sans-serif!important;line-height:1.9}}
 .stTabs [data-baseweb="tab"] p{{font-family:Sora,Inter,sans-serif;font-weight:500;letter-spacing:-.01em}}
 .cv-bar{{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 14px;margin:6px 0 2px;
-  border-radius:14px;background:#0c0f12;border:1px solid var(--line)}}
+  border-radius:14px;background:var(--panel);border:1px solid var(--line);box-shadow:0 1px 2px #0F172A0D}}
 .cv-bar b{{color:var(--ink)}} .cv-bar span{{color:var(--muted);font-size:13px}}
 .cv-tag{{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em;
-  text-transform:uppercase;border:1px solid currentColor}}
+  text-transform:uppercase;border:1px solid currentColor;background:#fff}}
 .cv-badge{{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-radius:14px;margin:8px 0 14px;
-  background:linear-gradient(90deg,#0f1d1c,#0c0f12);border:1px solid #1f3a37;color:var(--ink);font-size:14px}}
-.cv-badge .pct{{font-size:22px;font-weight:800;color:var(--teal);margin-right:4px}}
+  background:var(--panel);border:1px solid var(--line);color:var(--ink);font-size:14px;box-shadow:0 1px 2px #0F172A0D}}
+.cv-badge .pct{{font-size:22px;font-weight:800;color:var(--em);margin-right:4px}}
 .cv-badge svg{{margin:-6px 4px -6px -4px}}
-.cv-badge .sep{{color:#3a4a50}}
+.cv-badge .sep{{color:#CBD5E1}}
 .cv-kpi{{padding:4px 2px 2px}}
 .cv-kpi .t{{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}}
 .cv-kpi .v{{color:var(--ink);font-size:30px;font-weight:800;letter-spacing:-.02em;margin:4px 0 2px}}
 .cv-kpi .row{{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:64px}}
 .cv-kpi svg{{flex:none;overflow:visible}}
-div[data-testid="stVerticalBlockBorderWrapper"]{{transition:box-shadow .3s ease,border-color .3s ease}}
-div[data-testid="stVerticalBlockBorderWrapper"]:hover{{box-shadow:0 0 0 1px #14B8A633,0 18px 40px -18px #14B8A655}}
-.cv-sev-alert{{box-shadow:inset 3px 0 0 #C87D4B}}
-.cv-kpi .h{{color:#C3CDD2;font-size:13.5px;line-height:1.5;min-height:3.2em}}
+div[data-testid="stVerticalBlockBorderWrapper"]{{transition:box-shadow .3s ease,border-color .3s ease;background:var(--panel)}}
+div[data-testid="stVerticalBlockBorderWrapper"]:hover{{box-shadow:0 0 0 1px #2563EB22,0 18px 40px -22px #0F172A40}}
+.cv-kpi .h{{color:#334155;font-size:13.5px;line-height:1.5;min-height:3.2em}}
 .cv-kpi .p{{color:var(--muted);font-size:11.5px;margin-top:6px}}
-.cv-action{{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:12px;margin:6px 0;background:#0c1012;
-  border-left:3px solid var(--cu)}}
-.cv-action .n{{color:var(--cu);font-weight:800;min-width:1.4em}} .cv-action div{{color:var(--ink);font-size:14.5px;line-height:1.5}}
-.cv-gap{{color:#C9B49F;font-size:13px;margin:3px 0}}
+.cv-action{{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:12px;margin:6px 0;background:#FFFBF2;
+  border:1px solid #FDE7C2;border-left:3px solid var(--am)}}
+.cv-action .n{{color:var(--am);font-weight:800;min-width:1.4em}} .cv-action div{{color:var(--ink);font-size:14.5px;line-height:1.5}}
+.cv-gap{{color:#7C5A1E;font-size:13px;margin:3px 0}}
 .cv-note{{color:var(--muted);font-size:12.5px;line-height:1.55}}
 .cv-banner{{padding:10px 14px;border-radius:12px;margin:6px 0;font-size:14px;border:1px solid}}
-.cv-banner.warn{{background:#1d140c;border-color:#5a3a22;color:#F1C9A8}}
-.cv-banner.info{{background:#0b1a19;border-color:#1f4d48;color:#BFEDE6}}
-.cv-hero{{padding:26px 4px 8px}}
-.cv-hero h2{{font-size:clamp(28px,4vw,46px);line-height:1.05;margin:0 0 10px;color:var(--ink)}}
-.cv-hero p{{color:#B7C3C8;font-size:16px;line-height:1.6;max-width:760px}}
+.cv-banner.warn{{background:#FFF7ED;border-color:#FCD9A8;color:#92400E}}
+.cv-banner.info{{background:#EFF6FF;border-color:#BFDBFE;color:#1E3A8A}}
+.cv-banner.ok{{background:#ECFDF5;border-color:#A7F3D0;color:#065F46}}
+.cv-hero{{padding:18px 4px 6px}}
+.cv-hero h2{{font-size:clamp(28px,4vw,44px);line-height:1.06;margin:0 0 10px;color:var(--navy)}}
+.cv-hero p{{color:#475569;font-size:16px;line-height:1.6;max-width:780px}}
 .cv-steps{{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0 4px}}
-.cv-steps div{{background:#0c0f12;border:1px solid var(--line);border-radius:14px;padding:12px;color:#C3CDD2;font-size:13.5px}}
-.cv-steps b{{color:var(--teal);display:block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px}}
-@media(max-width:760px){{.cv-steps{{grid-template-columns:1fr}}}}
-div[data-testid="stExpander"] details{{border-color:var(--line)!important;background:#0b0e10}}
+.cv-steps div{{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;color:#334155;font-size:13.5px}}
+.cv-steps b{{color:var(--em);display:block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px}}
+/* 3-step guided progress bar */
+.cv-progress{{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin:10px 0 16px;background:var(--panel);
+  border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px #0F172A0D}}
+.cv-progress .s{{position:relative;padding:12px 16px 14px;display:flex;gap:10px;align-items:center;color:var(--muted);font-size:14px}}
+.cv-progress .s + .s{{border-left:1px solid var(--line)}}
+.cv-progress .dot{{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;
+  border:2px solid #CBD5E1;color:#64748B;background:#fff}}
+.cv-progress .s b{{display:block;color:var(--ink);font-weight:600;font-size:14px}}
+.cv-progress .s small{{display:block;font-size:12px;color:var(--muted)}}
+.cv-progress .s.done .dot{{background:var(--em);border-color:var(--em);color:#fff}}
+.cv-progress .s.now{{background:linear-gradient(180deg,#EFF6FF,#fff)}}
+.cv-progress .s.now .dot{{border-color:var(--co);color:var(--co);box-shadow:0 0 0 4px #2563EB1F}}
+.cv-progress .s.now::after{{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--co)}}
+.cv-progress .s.done::after{{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--em)}}
+/* Executive verdict card */
+.cv-verdict{{border-radius:18px;padding:18px 20px;margin:6px 0 14px;background:#fff;border:1px solid var(--line);
+  box-shadow:0 12px 36px -24px #0F172A55;position:relative;overflow:hidden}}
+.cv-verdict::before{{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:var(--em)}}
+.cv-verdict.timing::before{{background:linear-gradient(180deg,var(--em),var(--co))}}
+.cv-verdict.act::before{{background:var(--am)}} .cv-verdict.unknown::before{{background:#94A3B8}}
+.cv-verdict .k{{font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700}}
+.cv-verdict h3{{margin:4px 0 10px;font-size:clamp(19px,2.2vw,24px);line-height:1.3}}
+.cv-verdict .pair{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
+.cv-verdict .cell{{border-radius:14px;padding:12px 14px;border:1px solid var(--line);background:var(--alab)}}
+.cv-verdict .cell .l{{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase}}
+.cv-verdict .cell .n{{font-family:Sora,Inter,sans-serif;font-size:26px;font-weight:700;letter-spacing:-.03em;margin-top:2px}}
+.cv-verdict .cell .d{{font-size:13.5px;color:#334155;margin-top:4px;line-height:1.5}}
+.cv-verdict .em{{color:var(--em)}} .cv-verdict .co{{color:var(--co)}} .cv-verdict .am{{color:var(--am)}}
+.cv-verdict .line{{margin-top:12px;font-size:14px;color:var(--navy);background:#F1F5F9;border-radius:10px;padding:9px 12px}}
+.cv-trust{{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0 0}}
+.cv-trust .g{{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#fff}}
+.cv-trust .g h5{{margin:0 0 6px;font-size:12px!important;letter-spacing:.1em;text-transform:uppercase}}
+.cv-trust .g.f h5{{color:var(--em)}} .cv-trust .g.i h5{{color:var(--navy)}} .cv-trust .g.a h5{{color:var(--co)}}
+.cv-trust .g.a{{border-style:dashed;border-color:#93C5FD;background:#F8FBFF}}
+.cv-trust .r{{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:4px 0;border-top:1px solid #F1F5F9}}
+.cv-trust .r:first-of-type{{border-top:0}}
+.cv-trust .r span{{color:#334155}} .cv-trust .r b{{font-variant-numeric:tabular-nums;white-space:nowrap}}
+.cv-trust .r small{{display:block;color:var(--muted);font-size:11.5px}}
+.cv-trust .t{{font-size:12.5px;color:#334155;line-height:1.5;padding:4px 0}}
+.cv-section{{border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:6px 0;background:#fff}}
+.cv-section .h{{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}}
+.cv-section .h b{{color:var(--navy)}} .cv-section p{{margin:4px 0 0;color:#475569;font-size:13.5px}}
+.cv-pill{{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}}
+.cv-pill.ok{{background:#ECFDF5;color:#047857}} .cv-pill.ref{{background:#F1F5F9;color:#475569}} .cv-pill.co{{background:#EFF6FF;color:#1D4ED8}}
+@media(max-width:760px){{.cv-steps,.cv-trust{{grid-template-columns:1fr}} .cv-verdict .pair{{grid-template-columns:1fr}}
+  .cv-progress{{grid-template-columns:1fr}} .cv-progress .s + .s{{border-left:0;border-top:1px solid var(--line)}}}}
+div[data-testid="stExpander"] details{{border-color:var(--line)!important;background:#fff;border-radius:14px}}
+[data-testid="stFileUploaderDropzone"]{{background:#fff;border:2px dashed #93C5FD;border-radius:18px;padding:26px 18px}}
+[data-testid="stFileUploaderDropzone"]:hover{{border-color:var(--co);background:#F8FBFF}}
 </style>
 """
 
@@ -145,7 +199,7 @@ def ring(pct: float, label: str = "", size: int = 58, color: str = TEAL) -> str:
     circ = 2 * 3.14159 * r
     on = max(0.0, min(1.0, pct / 100)) * circ
     return (f'<svg width="{size}" height="{size}" viewBox="0 0 56 56" aria-label="{esc(label)}">' + GLOW.format(id=i, c=color) +
-            f'<circle cx="28" cy="28" r="{r}" fill="none" stroke="#1a2328" stroke-width="5"/>'
+            f'<circle cx="28" cy="28" r="{r}" fill="none" stroke="#E2E8F0" stroke-width="5"/>'
             f'<circle cx="28" cy="28" r="{r}" fill="none" stroke="{color}" stroke-width="5" stroke-linecap="round" '
             f'stroke-dasharray="{on:.1f} {circ:.1f}" transform="rotate(-90 28 28)" filter="url(#g{i})"/>'
             f'<text x="28" y="32" text-anchor="middle" font-size="12.5" font-weight="800" fill="{INK}">{pct:.0f}%</text></svg>')
@@ -182,7 +236,7 @@ def aging(days_late: list[int], w: int = 120, h: int = 44) -> str:
     for k, (n, lab) in enumerate(zip(buckets, ("≤7d", "8–30d", "31d+"))):
         bh = 0 if not n else 4 + n / top * (h - 18)
         x = 8 + k * 38
-        col = [TEAL, "#E0B062", COPPER][k]
+        col = [TEAL, "#F59E0B", COPPER][k]
         out += (f'<rect x="{x}" y="{h - 12 - bh:.1f}" width="24" height="{bh:.1f}" rx="3" fill="{col}" filter="url(#g{i})" opacity=".9"/>'
                 f'<text x="{x + 12}" y="{h - 2}" text-anchor="middle" font-size="8.5" fill="{MUTED}">{lab}</text>')
     return out + "</svg>"
@@ -206,7 +260,7 @@ def arc(value: float | None, threshold: float, worse_below: bool = True, w: int 
     xv, yv = pt(value)
     tx, ty = pt(threshold)
     return (f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}">' + GLOW.format(id=i, c=col) +
-            f'<path d="M{x0:.1f},{y0:.1f} A{r},{r} 0 0 1 {x1:.1f},{y1:.1f}" fill="none" stroke="#1a2328" stroke-width="6" stroke-linecap="round"/>'
+            f'<path d="M{x0:.1f},{y0:.1f} A{r},{r} 0 0 1 {x1:.1f},{y1:.1f}" fill="none" stroke="#E2E8F0" stroke-width="6" stroke-linecap="round"/>'
             f'<path d="M{x0:.1f},{y0:.1f} A{r},{r} 0 0 1 {xv:.1f},{yv:.1f}" fill="none" stroke="{col}" stroke-width="6" stroke-linecap="round" filter="url(#g{i})"/>'
             f'<line x1="{cx + (tx - cx) * .78:.1f}" y1="{cy + (ty - cy) * .78:.1f}" x2="{cx + (tx - cx) * 1.18:.1f}" y2="{cy + (ty - cy) * 1.18:.1f}" '
             f'stroke="{COPPER}" stroke-width="2"/>'

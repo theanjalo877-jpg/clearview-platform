@@ -215,3 +215,17 @@ def read_sheet(data: bytes, filename: str, sheet: str, header_row: int | None = 
             table.row_numbers.append(offset)
         return table
     raise IngestError(f"Sheet '{sheet}' was not found in {filename}.")
+
+
+@_guarded
+def read_all(data: bytes, filename: str) -> list[tuple[str, list[tuple]]]:
+    """Every sheet's raw rows (for finding several tables stacked on one sheet)."""
+    out = []
+    for name, rows in _raw_sheets(data, filename):
+        got = []
+        for i, row in enumerate(rows, 1):
+            if i > MAX_ROWS:
+                raise IngestError(f"Sheet '{name}' has more than {MAX_ROWS:,} rows.")
+            got.append(tuple(row))
+        out.append((name, got))
+    return out

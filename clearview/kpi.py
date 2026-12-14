@@ -16,6 +16,19 @@ DEFAULT_SETTINGS = {
     "margin_floor_pct": 20,       # alert when a job's computed margin is below this
     "discount_ceiling_pct": 10,   # alert when a job's discount is above this share of list price
     "overdue_payables_today": True,
+    "collection_cycle": None,     # how customers pay: healthcare | b2b | retail | custom (None = not chosen yet)
+    "maker_checker": True,        # in a team, someone other than the uploader verifies (an Owner may turn it off)
+}
+
+# Industry & collection cycle → forecast window long enough that expected payouts are never cut off at day 30.
+CYCLES = {
+    "healthcare": {"label": "Healthcare / Insurance Claims · 60–90 Days", "days": 90, "payer": "insurance",
+                   "note": "insurance settlement"},
+    "b2b": {"label": "Contracting & B2B Trade · 30–60 Days", "days": 60, "payer": "credit",
+            "note": "customer credit terms"},
+    "retail": {"label": "Retail & Hospitality · Immediate POS", "days": 30, "payer": "cash",
+               "note": "card and cash settlement"},
+    "custom": {"label": "Custom", "days": None, "payer": "credit", "note": "your customers' payment terms"},
 }
 
 
