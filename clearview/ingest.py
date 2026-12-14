@@ -74,7 +74,12 @@ def _raw_sheets(data: bytes, filename: str):
     kind = _kind(filename)
     _check_size(data, kind)
     if kind == "csv":
-        text = data.decode("utf-8-sig", errors="replace")
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            # Guessing the code page would silently garble names and currency symbols.
+            raise IngestError("This CSV is not saved as UTF-8. In Excel use Save As › 'CSV UTF-8', "
+                              "or upload the .xlsx instead.") from exc
         yield "CSV", (tuple(r) for r in csv.reader(io.StringIO(text)))
         return
     if kind == "xls":
@@ -147,6 +152,25 @@ def header_names(row: tuple) -> list[str]:
     return names
 
 
+UNREADABLE = "This file could not be read completely (it may be damaged or truncated). Save a fresh copy and try again."
+
+
+def _guarded(fn):
+    """Any reader failure becomes an IngestError with a plain message: never a traceback in the page."""
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except IngestError:
+            raise
+        except MemoryError as exc:
+            raise IngestError("This file is too large to read here. Export only the sheet you need.") from exc
+        except Exception as exc:  # csv.Error, zip/XML parse errors, xlrd errors, ...
+            raise IngestError(UNREADABLE) from exc
+    wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
+    return wrapper
+
+
+@_guarded
 def list_sheets(data: bytes, filename: str) -> list[SheetInfo]:
     infos = []
     for name, rows in _raw_sheets(data, filename):
@@ -167,6 +191,7 @@ def list_sheets(data: bytes, filename: str) -> list[SheetInfo]:
     return infos
 
 
+@_guarded
 def read_sheet(data: bytes, filename: str, sheet: str, header_row: int | None = None) -> Table:
     for name, rows in _raw_sheets(data, filename):
         if name != sheet:

@@ -41,7 +41,11 @@ def parse_amount(value) -> tuple[Decimal | None, str | None, str | None]:
         if currency and currency != code.upper():
             return None, None, "two currencies in one cell"
         currency = code.upper()
-    text = text.replace(",", "").replace(" ", "")
+    text = text.replace(" ", "").replace("\u00a0", "")
+    problem = _separator_problem(text)
+    if problem:
+        return None, currency, f"{problem} ('{str(value).strip()[:24]}')"
+    text = text.replace(",", "")
     negative = text.startswith("(") and text.endswith(")")
     if negative:
         text = text[1:-1]
@@ -54,6 +58,23 @@ def parse_amount(value) -> tuple[Decimal | None, str | None, str | None]:
     if not amount.is_finite() or abs(amount) >= 10**14:
         return None, currency, "not a number"
     return (-amount if negative else amount), currency, None
+
+
+def _separator_problem(text: str) -> str | None:
+    """Commas are read only as thousands separators (1,234.56 or Indian 1,23,456.00).
+
+    '1.234,56' or '12,5' is a comma used as the decimal mark; dropping the comma would silently turn
+    12,5 into 125, so such cells are reported instead of guessed.
+    """
+    body = text.strip("()").rstrip("-").lstrip("+-")
+    if "," not in body:
+        return None
+    if "." in body and body.rfind(",") > body.rfind("."):
+        return "a comma is used as the decimal mark"
+    groups = body.split(".")[0].split(",")
+    if not (len(groups[-1]) == 3 and all(g.isdigit() for g in groups) and all(1 <= len(g) <= 3 for g in groups)):
+        return "commas are not in thousands positions (decimal comma?)"
+    return None
 
 
 def parse_number(value) -> tuple[Decimal | None, str | None]:

@@ -1,4 +1,5 @@
 """ClearView — Weekly cash & margin Decision Desk for UAE SMEs."""
+import logging
 from pathlib import Path
 
 import streamlit as st
@@ -94,11 +95,10 @@ def main():
     if st.query_params.get("sandbox") == "1" and not state.signed_in():
         state.enter_sandbox()
         st.query_params.clear()
-    eng = state.engine()
-    label = "Local Fallback"
-    if eng.dialect.name == "postgresql":
-        label = "Supabase PostgreSQL" if ".supabase." in (eng.url.host or "") else "PostgreSQL"
-    st.badge("DB: " + label, color="gray")
+    st.badge("DB: " + state.badge_label(), color="gray")
+    problem = st.session_state.pop("flash_error", None)
+    if problem:
+        st.warning(problem)
     if not state.signed_in():
         landing()
         return
@@ -132,4 +132,19 @@ def main():
          "Governance": other_pages.governance}[page](user, ws, role)
 
 
-main()
+def run():
+    """Page-level safety net: no traceback ever reaches a visitor; saved data stays as it was."""
+    try:
+        main()
+    except state.DB_ERRORS as exc:  # Streamlit's rerun/stop signals are BaseException and pass through
+        logging.warning("ClearView page stopped: database unavailable (%s)", type(exc).__name__)
+        st.error(state.UNREACHABLE)
+        st.button("Try again", type="primary")
+    except Exception:
+        logging.exception("ClearView page error")
+        st.error("Something went wrong while drawing this page. Your saved data is safe. "
+                 "Please try again; if it keeps happening, sign out and back in.")
+        st.button("Try again", type="primary")
+
+
+run()

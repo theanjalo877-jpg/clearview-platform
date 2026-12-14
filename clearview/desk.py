@@ -37,6 +37,10 @@ class Desk:
         body = {k: (str(v.value) if v.value is not None else None, [(r.get("source"), r.get("row")) for r in v.rows])
                 for k, v in self.kpis.items()}
         body["as_of"] = self.as_of.isoformat()
+        # Thresholds decide which rows are flagged, so changing them must also invalidate a sign-off.
+        body["settings"] = {k: str(self.settings.get(k)) for k in sorted(self.settings)}
+        if self.forecast is not None:
+            body["opening"] = str(self.forecast.opening)
         return hashlib.sha256(canonical(body).encode()).hexdigest()
 
     def facts(self) -> dict:
@@ -44,7 +48,8 @@ class Desk:
         cur = self.settings["base_currency"]
         f = {"as_of": self.as_of.strftime("%d %b %Y"), "currency": cur,
              "completeness_pct": self.completeness.pct, "rows_used": self.completeness.used,
-             "rows_excluded": self.completeness.problems, "rows_other_currency": self.completeness.other_currency}
+             "rows_excluded": self.completeness.problems, "rows_other_currency": self.completeness.other_currency,
+             "horizon_days": self.settings["horizon_days"], "week_days": self.settings["week_days"]}
         for key, k in self.kpis.items():
             f[key] = {"title": k.title, "value": None if k.value is None else str(k.value.quantize(Decimal("1")) if k.unit != "%" else k.value),
                       "unit": k.unit, "headline": k.headline, "severity": k.severity,
@@ -60,7 +65,7 @@ class Desk:
 
 
 def build(datasets: dict[str, Normalized | None], settings: dict | None, opening: Decimal | None,
-          as_of: date, frozen: dict | None = None) -> Desk:
+          as_of: date, frozen: dict | None = None, opening_on: date | None = None) -> Desk:
     s = settings_with_defaults(settings)
     cur = s["base_currency"]
     rec, pay, plan, jobs = (datasets.get(k) for k in ("receivables", "payables", "cash_plan", "jobs"))
@@ -69,12 +74,12 @@ def build(datasets: dict[str, Normalized | None], settings: dict | None, opening
     fc = None
     if opening is None:
         gaps.append("No opening bank balance entered, so there is no cash forecast.")
-        missing = "Enter today's bank balance to see the 30-day forecast."
+        missing = f"Enter today's bank balance to see the {s['horizon_days']}-day forecast."
     elif not any((rec, pay, plan)):
         gaps.append("No customer, supplier or planned-cash sheet confirmed, so the forecast has nothing to project.")
         missing = "Confirm at least one sheet in Data & Mapping."
     else:
-        fc = forecast(as_of, opening, buffer, cur, s["horizon_days"], rec, pay, plan, s["overdue_payables_today"])
+        fc = forecast(as_of, opening, buffer, cur, s["horizon_days"], rec, pay, plan, s["overdue_payables_today"], opening_on)
         missing = ""
     kpis = {
         "overdue_receivables": overdue_receivables(rec, as_of, s),
@@ -100,7 +105,14 @@ def build(datasets: dict[str, Normalized | None], settings: dict | None, opening
     if fc is not None and fc.left_out:
         gaps.append(f"{len(fc.left_out)} dated rows are outside the forecast (overdue, outside the window or other currency).")
 
+    stale = opening is not None and opening_on is not None and opening_on < as_of
+    if stale:
+        gaps.insert(0, f"The bank balance was entered for {opening_on:%d %b %Y}, {(as_of - opening_on).days} day(s) ago. "
+                       "The forecast starts from it as if it were today's: enter today's balance.")
     actions: list[Action] = []
+    if stale:
+        actions.append(Action(0, f"Update today's bank balance: the forecast still starts from the {opening_on:%d %b} figure.",
+                              "cash_low"))
     k = kpis["cash_low"]
     if k.severity == "alert":
         actions.append(Action(1, f"Cash is forecast to fall below your buffer on {fc.first_shortfall.day:%a %d %b} "
@@ -126,7 +138,7 @@ def build(datasets: dict[str, Normalized | None], settings: dict | None, opening
     if comp.problems:
         actions.append(Action(6, f"Fix or confirm {comp.problems} excluded rows in the source sheets, then re-upload.", "data"))
     if frozen:
-        gaps.insert(0, f"Forecast frozen by {frozen.get('frozen_by')} at {frozen.get('frozen_at')}: the figures shown "
-                       "for the forecast are the frozen ones until it is unfrozen.")
+        gaps.insert(0, f"Forecast frozen by {frozen.get('frozen_by')} at {frozen.get('frozen_at')}: the frozen line is "
+                       "shown for comparison only; the figures on this desk use the current verified data.")
     sources = sorted({n.source() for n in datasets.values() if n is not None})
     return Desk(as_of, s, kpis, fc, comp, sorted(actions, key=lambda a: a.priority), gaps, sources)

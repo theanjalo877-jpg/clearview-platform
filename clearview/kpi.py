@@ -137,7 +137,7 @@ def cash_buffer(f: Forecast | None, s: dict, reason_missing: str = "") -> KPI:
     title = f"Lowest cash balance, next {s['horizon_days']} days"
     if f is None:
         return KPI("cash_low", title, None, base, reason_missing or "Enter today's bank balance to see the forecast.",
-                   "Opening balance + Σ dated money in − Σ dated money out, day by day.", "next 30 days", "unknown")
+                   "Opening balance + Σ dated money in − Σ dated money out, day by day.", f"next {s['horizon_days']} days", "unknown")
     low = f.low
     buffer = f.buffer
     gap = None if buffer is None else buffer - low.balance
@@ -166,7 +166,9 @@ def job_margin(n: Normalized | None, s: dict, start: date | None = None, end: da
     base = s["base_currency"]
     floor, ceiling = Decimal(str(s["margin_floor_pct"])), Decimal(str(s["discount_ceiling_pct"]))
     if n is None:
-        return [KPI("job_margin", "Job margin", None, "%", "No confirmed job sheet yet.", "", "", "unknown")]
+        # Two cards, always: the desk unpacks (margin, discount) even before a job sheet exists.
+        return [KPI("job_margin", "Job margin (computed)", None, "%", "No confirmed job sheet yet.", "", "", "unknown"),
+                KPI("discount", "Discounts given", None, "%", "No confirmed job sheet yet.", "", "", "unknown")]
     recs = [r for r in n.records if r.currency == base and (start is None or r.values["date"] >= start)
             and (end is None or r.values["date"] <= end)]
     rng = n.date_range("date")

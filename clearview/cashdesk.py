@@ -6,6 +6,8 @@ The forecast is an estimate built only from dated rows in the confirmed sheets.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -61,6 +63,13 @@ class Forecast:
     def first_shortfall(self) -> Day | None:
         days = self.shortfall_days
         return days[0] if days else None
+
+    def fingerprint(self) -> str:
+        """Identifies the inputs of this forecast, so a saved scenario is never shown against different data."""
+        body = [self.as_of.isoformat(), self.horizon, str(self.opening), str(self.buffer), self.currency,
+                sorted((e.key, e.day.isoformat(), str(e.amount)) for e in self.events),
+                sorted((e.key, e.day.isoformat(), str(e.amount)) for e in self.candidates)]
+        return hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest()
 
     def totals(self) -> tuple[Decimal, Decimal]:
         ins = sum((e.amount for e in self.events if e.amount > 0), Decimal(0))
@@ -147,12 +156,19 @@ def project(as_of: date, horizon: int, opening: Decimal, buffer: Decimal | None,
 
 
 def forecast(as_of: date, opening: Decimal, buffer: Decimal | None = None, currency: str = "AED", horizon: int = 30,
-             receivables=None, payables=None, cash_plan=None, overdue_payables_today: bool = True) -> Forecast:
+             receivables=None, payables=None, cash_plan=None, overdue_payables_today: bool = True,
+             opening_on: date | None = None) -> Forecast:
     if opening is None:
         raise ValueError("An opening bank balance is required; ClearView does not assume one.")
     events, left_out, candidates, assumptions = build_events(as_of, horizon, currency, receivables, payables, cash_plan,
                                                              overdue_payables_today)
-    assumptions.insert(0, f"Opening balance {currency} {opening:,.2f} entered by a person on {as_of:%d %b %Y}.")
+    on = opening_on or as_of
+    if on < as_of:
+        assumptions.insert(0, f"Opening balance {currency} {opening:,.2f} was entered for {on:%d %b %Y}, {(as_of - on).days} "
+                              f"day(s) before this forecast starts. Money received or paid since then is not reflected: "
+                              f"enter today's bank balance for a reliable forecast.")
+    else:
+        assumptions.insert(0, f"Opening balance {currency} {opening:,.2f} entered by a person for {on:%d %b %Y}.")
     return project(as_of, horizon, opening, buffer, currency, events, left_out, candidates, assumptions)
 
 
@@ -200,6 +216,7 @@ class Comparison:
     base: Forecast
     test: Forecast
     changed: list[tuple[Event | None, Event | None]] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def low_change(self) -> Decimal:
@@ -213,6 +230,8 @@ class Comparison:
 def run_scenario(base: Forecast, scenario: Scenario) -> Comparison:
     events = list(base.events)
     changed = []
+    warnings: list[str] = []
+    end = base.days[-1].day
     if scenario.kind == "short_term_loan":
         from .loans import loan_schedule
         if scenario.amount is None or scenario.amount <= 0 or scenario.months <= 0:
@@ -227,7 +246,11 @@ def run_scenario(base: Forecast, scenario: Scenario) -> Comparison:
             added.append(Event(f"loan:instalment:{i}", due, -Decimal(str(payment)), f"Loan instalment {i} (scenario)",
                                "scenario", "scenario", 0, "scenario: hypothetical loan"))
         events = events + added
-        changed = [(None, e) for e in added if e.day <= base.days[-1].day]
+        changed = [(None, e) for e in added if e.day <= end]
+        later = [e for e in added if e.day > end]
+        if later:
+            warnings.append(f"{len(later)} of {len(added) - 1} instalments fall after {end:%d %b %Y}, outside this forecast; "
+                            f"they are still owed ({base.currency} {sum(-e.amount for e in later):,.0f}).")
     elif scenario.kind == "collect_overdue":
         event = next((e for e in base.candidates if e.key == scenario.key), None)
         if event is None:
@@ -257,7 +280,11 @@ def run_scenario(base: Forecast, scenario: Scenario) -> Comparison:
             raise ValueError(f"Unknown scenario '{scenario.kind}'.")
         events = [new if e.key == event.key else e for e in events]
         changed.append((event, new))
+        if new.day > end:
+            what = "receipt" if scenario.kind == "delay_receipt" else "payment"
+            warnings.append(f"This moves the {what} of {base.currency} {abs(new.amount):,.0f} to {new.day:%d %b %Y}, after the "
+                            f"forecast ends on {end:%d %b %Y}: it drops out of these figures but has not gone away.")
     label = scenario.describe(base)
     test = project(base.as_of, base.horizon, base.opening, base.buffer, base.currency, events,
                    base.left_out, base.candidates, base.assumptions + ["SCENARIO (not real): " + label])
-    return Comparison(scenario, label, base, test, changed)
+    return Comparison(scenario, label, base, test, changed, warnings)

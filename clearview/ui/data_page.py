@@ -15,6 +15,17 @@ from .webgl import data_lattice
 NONE = "— not in this sheet —"
 
 
+@st.cache_data(ttl=900, max_entries=8, show_spinner=False)
+def _sheets(data: bytes, name: str):
+    # Parsed once per file instead of on every widget change. Errors are raised, not cached.
+    return ingest.list_sheets(data, name)
+
+
+@st.cache_data(ttl=900, max_entries=16, show_spinner=False)
+def _table(data: bytes, name: str, sheet: str, header_row: int):
+    return ingest.read_sheet(data, name, sheet, header_row)
+
+
 def lattice_groups(sets: dict) -> list[dict]:
     """Normalized results → rows for the 3D data lattice (sheet row, used or left out, and why)."""
     groups = []
@@ -58,9 +69,12 @@ def render(user: dict, ws: dict, role: str):
         return
     data = up.getvalue()
     try:
-        sheets = ingest.list_sheets(data, up.name)
+        sheets = _sheets(data, up.name)
     except ingest.IngestError as exc:
         st.error(str(exc))
+        return
+    if not sheets:
+        st.error("This file has no sheets to read.")
         return
 
     st.markdown("#### 1 · Choose the sheet")
@@ -73,13 +87,16 @@ def render(user: dict, ws: dict, role: str):
     info = sheets[names.index(sheet_name)]
     header_row = st.number_input("Header row (1 = first row)", 1, 50, info.header_row, key=f"hdr_{dataset}_{sheet_name}")
     try:
-        tbl = ingest.read_sheet(data, up.name, sheet_name, int(header_row))
+        tbl = _table(data, up.name, sheet_name, int(header_row))
     except ingest.IngestError as exc:
         st.error(str(exc))
         return
     st.dataframe(pd.DataFrame(tbl.rows[:8], index=tbl.row_numbers[:8]).astype(str).replace("None", ""), width="stretch")
     st.caption(f"Preview of the first rows (row numbers are the sheet's own). {len(tbl)} data rows found.")
 
+    if not tbl.columns or not len(tbl):
+        st.warning("This sheet has no data rows under the chosen header row. Pick another sheet or header row.")
+        return
     st.markdown("#### 2 · Confirm what each column means")
     guess = suggest(dataset, tbl.columns)
     options = [NONE] + tbl.columns
@@ -160,19 +177,19 @@ def render(user: dict, ws: dict, role: str):
                           f"{spec.label.lower()}.", key=f"ok_{dataset}_{sheet_name}")
     note = st.text_input("Note for the reviewer (optional)", key=f"note_{dataset}_{sheet_name}")
     if st.button("Save upload for verification", type="primary", disabled=not confirm):
-        try:
+        def save():
             with state.engine().begin() as conn:
-                bid = services.save_upload(conn, ws["id"], user, dataset, data, up.name, result, note)
-        except services.Denied as exc:
-            st.error(str(exc))
-            return
-        st.success(f"Saved as upload #{bid}. An Owner / CFO must verify it before it reaches the desk.")
+                return services.save_upload(conn, ws["id"], user, dataset, data, up.name, result, note)
+        # A repeat click finds the identical pending upload (services.save_upload) and returns its number.
+        bid = state.act("upload", save)
+        if bid is not None:
+            st.success(f"Saved as upload #{bid}. An Owner / CFO must verify it before it reaches the desk.")
 
 
 def pending_section(user, ws, role):
     with state.engine().begin() as conn:
-        pending = services.batches(conn, ws["id"], "pending")
-        recent = services.batches(conn, ws["id"])[:12]
+        pending = services.batches(conn, ws["id"], "pending", limit=50)
+        recent = services.batches(conn, ws["id"], limit=12)
         people = {m["id"]: m["name"] for m in services.members(conn, ws["id"])}
     if pending:
         st.markdown("#### Waiting for verification")
@@ -187,16 +204,19 @@ def pending_section(user, ws, role):
                 if services.can(role, "verify"):
                     a, r, _ = st.columns([1, 1, 3])
                     if a.button("Verify", key=f"v{b['id']}", type="primary"):
-                        try:
+                        def verify(bid=b["id"]):
                             with state.engine().begin() as conn:
-                                services.verify_batch(conn, ws["id"], user, b["id"])
+                                services.verify_batch(conn, ws["id"], user, bid)
+                            return True
+                        if state.act("verify", verify):
                             st.rerun()
-                        except (services.Denied, ValueError) as exc:
-                            st.error(str(exc))
                     if r.button("Reject", key=f"r{b['id']}"):
-                        with state.engine().begin() as conn:
-                            services.reject_batch(conn, ws["id"], user, b["id"], "Rejected by reviewer")
-                        st.rerun()
+                        def reject(bid=b["id"]):
+                            with state.engine().begin() as conn:
+                                services.reject_batch(conn, ws["id"], user, bid, "Rejected by reviewer")
+                            return True
+                        if state.act("reject", reject):
+                            st.rerun()
                 else:
                     st.caption("An Owner / CFO verifies uploads (maker-checker).")
     with st.expander("Upload history"):

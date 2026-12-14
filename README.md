@@ -98,3 +98,20 @@ tests/                     pytest stress suite
 ### Database startup
 
 ClearView creates seven `cv_` tables. An existing complete legacy ClearView schema is renamed in place if its columns match and no prefixed tables exist. Use a backup before deployment. The first ready sandbox is assigned to one visitor only. Further entries create separate private workspaces. The DB badge shows the selected backend. If PostgreSQL is unavailable at startup, local SQLite changes are temporary on Streamlit Cloud and do not synchronise to PostgreSQL. Restart after restoring connectivity.
+
+### Fail-safe behaviour
+
+- **Database outage:** a signed-in visitor sees a plain "cannot reach its database" message (never a traceback,
+  SQL or host name) and stays signed in; the next run after the database returns carries on. New visitors get a
+  local sandbox meanwhile (badge `DB: Local Fallback`). PostgreSQL is retried at most once a minute, without a restart.
+- **Engines** live in `st.cache_resource` with `pool_pre_ping`; stored upload rows (never edited after saving)
+  are cached with `st.cache_data`. Everything runs on Streamlit's Python session channel.
+- **Sessions** are tied to the signed-in user's unique email and re-checked on every run; SQLite tables use
+  AUTOINCREMENT so ids are never reused. Row-level security is (re)enabled on every `cv_` table at start-up.
+- **Double submits** (sign-off, saved tests, uploads) are recorded once.
+
+### Tests
+
+`pytest` runs the unit, credibility, chaos and AppTest UI suites. To include the PostgreSQL tests (row-level
+security, concurrent audit writers, dropped connections), point `CLEARVIEW_TEST_PG_URL` at a **disposable**
+database: the tests drop and recreate the `cv_` tables.

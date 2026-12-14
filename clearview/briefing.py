@@ -34,7 +34,7 @@ def template(desk: Desk, lang: str = "en") -> str:
         if pw["value"] and pw["value"] != "0":
             lines.append(f"• مدفوعات للموردين مستحقة هذا الأسبوع (مع المتأخرة): {cur} {_n(pw['value'])}.")
         if low["value"] is not None:
-            line = f"• أدنى رصيد نقدي متوقع خلال 30 يوماً: {cur} {_n(low['value'])} بتاريخ {low.get('low_date', '')}."
+            line = f"• أدنى رصيد نقدي متوقع خلال {f['horizon_days']} يوماً: {cur} {_n(low['value'])} بتاريخ {low.get('low_date', '')}."
             if low.get("gap"):
                 line += f" أقل من الحد الأدنى المحدد ({cur} {_n(low['buffer'])}) بمقدار {cur} {_n(low['gap'])}."
             lines.append(line)
@@ -51,7 +51,7 @@ def template(desk: Desk, lang: str = "en") -> str:
     if pw["value"] and pw["value"] != "0":
         lines.append(f"• Supplier payments due this week, including overdue bills: {cur} {_n(pw['value'])}.")
     if low["value"] is not None:
-        line = f"• Lowest forecast cash balance in the next 30 days: {cur} {_n(low['value'])} on {low.get('low_date', '')}."
+        line = f"• Lowest forecast cash balance in the next {f['horizon_days']} days: {cur} {_n(low['value'])} on {low.get('low_date', '')}."
         if low.get("gap"):
             line += f" That is {cur} {_n(low['gap'])} below your {cur} {_n(low['buffer'])} buffer."
         lines.append(line)

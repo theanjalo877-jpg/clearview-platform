@@ -63,6 +63,14 @@ def operations(user, ws, role):
                    "(e.g. row " + ", ".join(str(r["row"]) for r in mismatch[:5]) + "). The computed value is used.")
 
 
+@st.cache_data(ttl=600, max_entries=16, show_spinner=False)
+def _exports(key, _desk, name, _runs, _signoff, _data):
+    """The four export files, rebuilt only when their inputs change (key = desk SHA-256, runs, sign-off, sources)."""
+    return (reports.to_pdf(_desk, name, _runs, _signoff, briefing.template(_desk, "en")),
+            reports.to_excel(_desk, name, _runs), reports.to_json(_desk, name, _runs, _signoff),
+            backup.csv_fallback(_data))
+
+
 def reports_page(user, ws, role):
     st.markdown("### Reports & exports")
     with state.engine().begin() as conn:
@@ -93,13 +101,16 @@ def reports_page(user, ws, role):
     a, b, c, d = st.columns(4)
     name = ws["name"]
     stamp = state.today().isoformat()
-    a.download_button("Management PDF", reports.to_pdf(desk, name, runs, signoff, briefing.template(desk, "en")),
+    key = [desk.digest(), name, [r["id"] for r in runs], signoff["id"] if signoff else None,
+           sorted(n.source() for n in data.values() if n is not None)]
+    pdf, xlsx, js, csvzip = _exports(key, desk, name, runs, signoff, data)
+    a.download_button("Management PDF", pdf,
                       f"ClearView_{stamp}.pdf", "application/pdf", type="primary", on_click="ignore")
-    b.download_button("Excel workbook", reports.to_excel(desk, name, runs), f"ClearView_{stamp}.xlsx",
+    b.download_button("Excel workbook", xlsx, f"ClearView_{stamp}.xlsx",
                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", on_click="ignore")
-    c.download_button("JSON (full detail)", reports.to_json(desk, name, runs, signoff), f"ClearView_{stamp}.json",
+    c.download_button("JSON (full detail)", js, f"ClearView_{stamp}.json",
                       "application/json", on_click="ignore")
-    d.download_button("Fallback CSV (offline)", backup.csv_fallback(data), f"ClearView_{stamp}_csv.zip", "application/zip",
+    d.download_button("Fallback CSV (offline)", csvzip, f"ClearView_{stamp}_csv.zip", "application/zip",
                       on_click="ignore", help="Plain CSVs that open in Excel without any connection.")
     st.markdown("#### Saved decision tests")
     table([{"when": str(r["created_at"])[:16], "by": r["name"], "label": r["result_json"].get("label"),
@@ -139,32 +150,42 @@ def governance(user, ws, role):
             st.caption(f"Last verified snapshot #{last['id']} · {str(last['created_at'])[:16]} UTC · `{last['sha256'][:12]}…`")
         confirm = st.checkbox("I understand reverting discards unverified uploads and later setting changes.", disabled=not can_revert)
         if st.button("Revert to last verified snapshot", disabled=not (can_revert and confirm and last)):
-            with state.engine().begin() as conn:
-                services.revert_to_last_verified(conn, ws["id"], user)
-            st.session_state.pop("scenario_result", None)
-            st.toast("Reverted. Recorded in the audit log.")
-            st.rerun()
+            def revert():
+                with state.engine().begin() as conn:
+                    return services.revert_to_last_verified(conn, ws["id"], user)
+            if state.act("revert", revert) is not None:
+                st.session_state.pop("scenario_result", None)
+                st.toast("Reverted. Recorded in the audit log.")
+                st.rerun()
         if ws["frozen_json"]:
             st.caption(f"Forecast frozen at {ws['frozen_json'].get('frozen_at')} by {ws['frozen_json'].get('frozen_by')}.")
             if st.button("Unfreeze forecast", disabled=not services.can(role, "freeze")):
-                with state.engine().begin() as conn:
-                    services.unfreeze_forecast(conn, ws["id"], user)
-                st.rerun()
+                def unfreeze():
+                    with state.engine().begin() as conn:
+                        services.unfreeze_forecast(conn, ws["id"], user)
+                    return True
+                if state.act("unfreeze", unfreeze):
+                    st.rerun()
         else:
             if st.button("Freeze forecast", disabled=not services.can(role, "freeze"),
                          help="Keeps today's forecast as the reference line while new data comes in."):
-                with state.engine().begin() as conn:
-                    desk, _, _ = load_desk(conn, ws, False)
-                    if desk.forecast is None:
-                        st.error("There is no forecast to freeze yet.")
-                    else:
+                def freeze():
+                    with state.engine().begin() as conn:
+                        desk, _, _ = load_desk(conn, ws, False)
+                        if desk.forecast is None:
+                            raise ValueError("There is no forecast to freeze yet.")
                         services.freeze_forecast(conn, ws["id"], user, {
                             "as_of": desk.as_of.isoformat(), "desk_sha256": desk.digest(),
                             "low": str(desk.forecast.low.balance), "low_date": desk.forecast.low.day.isoformat(),
                             "days": [{"date": d.day.isoformat(), "balance": str(d.balance)} for d in desk.forecast.days]})
-                        st.rerun()
-        with state.engine().begin() as conn:
-            path, note = backup.daily_backup(conn, ws["id"])
+                    return True
+                if state.act("freeze", freeze):
+                    st.rerun()
+        try:
+            with state.engine().begin() as conn:
+                path, note = backup.daily_backup(conn, ws["id"])
+        except state.DB_ERRORS:
+            note = "Backup skipped: the database could not be read just now."
         st.caption("Backups: " + note)
         if not role or not services.can(role, "revert"):
             st.caption("Revert and freeze are Owner / CFO controls.")
@@ -174,8 +195,9 @@ def governance(user, ws, role):
     editable = services.can(role, "settings")
     with st.form("settings"):
         a, b, c = st.columns(3)
-        buffer = a.number_input(f"Minimum cash buffer ({ws['base_currency']})", min_value=0.0,
-                                value=float(s["min_cash_buffer"] or 0), step=1000.0, disabled=not editable)
+        buffer = a.number_input(f"Minimum cash buffer ({ws['base_currency']})", min_value=0.0, max_value=999_999_999_999.0,
+                                value=min(float(s["min_cash_buffer"] or 0), 999_999_999_999.0), step=1000.0,
+                                disabled=not editable, help="0 means no buffer is set, so shortfalls are not flagged.")
         floor = b.number_input("Margin floor %", 0.0, 100.0, float(s["margin_floor_pct"]), 1.0, disabled=not editable)
         ceiling = c.number_input("Discount ceiling %", 0.0, 100.0, float(s["discount_ceiling_pct"]), 1.0, disabled=not editable)
         d, e, f = st.columns(3)
@@ -183,11 +205,14 @@ def governance(user, ws, role):
         horizon = e.number_input("Forecast days", 7, 90, int(s["horizon_days"]), disabled=not editable)
         overdue = f.checkbox("Assume overdue supplier bills are paid today", bool(s["overdue_payables_today"]), disabled=not editable)
         if st.form_submit_button("Save settings", disabled=not editable):
-            with state.engine().begin() as conn:
-                services.update_settings(conn, ws["id"], user, {
-                    "min_cash_buffer": buffer or None, "margin_floor_pct": floor, "discount_ceiling_pct": ceiling,
-                    "week_days": week, "horizon_days": horizon, "overdue_payables_today": overdue})
-            st.rerun()
+            def save():
+                with state.engine().begin() as conn:
+                    services.update_settings(conn, ws["id"], user, {
+                        "min_cash_buffer": buffer or None, "margin_floor_pct": floor, "discount_ceiling_pct": ceiling,
+                        "week_days": week, "horizon_days": horizon, "overdue_payables_today": overdue})
+                return True
+            if state.act("settings", save):
+                st.rerun()
     if not editable:
         st.caption("Only the Owner / CFO can change thresholds.")
 
@@ -198,12 +223,12 @@ def governance(user, ws, role):
             em = st.text_input("Email of an existing ClearView account")
             rl = st.selectbox("Role", list(services.ROLES), format_func=services.ROLES.get)
             if st.form_submit_button("Add or change"):
-                try:
+                def add():
                     with state.engine().begin() as conn:
                         services.add_member(conn, ws["id"], user, em, rl)
+                    return True
+                if state.act("member", add):
                     st.rerun()
-                except (ValueError, services.Denied) as exc:
-                    st.error(str(exc))
 
     st.markdown("#### Snapshots")
     table(snaps, {"id": "#", "kind": "Kind", "name": "By", "created_at": "At (UTC)", "sha256": "SHA-256"})

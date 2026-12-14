@@ -33,8 +33,8 @@ def verify_password(password: str, stored: str | None) -> bool:
 class Throttle:
     """At most `limit` failed attempts per key within `window` seconds."""
 
-    def __init__(self, limit: int = 5, window: int = 900):
-        self.limit, self.window, self.fails = limit, window, {}
+    def __init__(self, limit: int = 5, window: int = 900, max_keys: int = 10_000):
+        self.limit, self.window, self.fails, self.max_keys = limit, window, {}, max_keys
 
     def blocked(self, key: str) -> bool:
         stamps = [t for t in self.fails.get(key, []) if time.time() - t < self.window]
@@ -42,6 +42,9 @@ class Throttle:
         return len(stamps) >= self.limit
 
     def fail(self, key: str) -> None:
+        if len(self.fails) > self.max_keys:   # keep memory bounded when many addresses are tried
+            cutoff = time.time() - self.window
+            self.fails = {k: v for k, v in self.fails.items() if v and v[-1] >= cutoff}
         self.fails.setdefault(key, []).append(time.time())
 
     def clear(self, key: str) -> None:

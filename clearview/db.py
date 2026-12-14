@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -18,6 +19,9 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
 
 metadata = MetaData()
+# SQLite would otherwise reuse the ids of deleted rows, so a purged sandbox's ids could point an old session
+# at a new visitor's workspace. AUTOINCREMENT keeps every id unique for the life of the database.
+NO_REUSE = {"sqlite_autoincrement": True}
 
 
 @event.listens_for(metadata, "after_create")
@@ -44,6 +48,7 @@ users = Table(
     Column("password_hash", String(255)),          # null for sandbox personas (no password, no login)
     Column("is_sandbox", Boolean, nullable=False, default=False),
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+    **NO_REUSE,
 )
 
 workspaces = Table(
@@ -59,6 +64,7 @@ workspaces = Table(
     Column("is_sandbox", Boolean, nullable=False, default=False),
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
     Column("expires_at", DateTime(timezone=True)),
+    **NO_REUSE,
 )
 
 memberships = Table(
@@ -68,6 +74,7 @@ memberships = Table(
     Column("user_id", Integer, ForeignKey("cv_users.id", ondelete="CASCADE"), nullable=False),
     Column("role", String(20), nullable=False),
     UniqueConstraint("workspace_id", "user_id"),
+    **NO_REUSE,
 )
 
 upload_batches = Table(
@@ -91,6 +98,7 @@ upload_batches = Table(
     Column("verified_by", Integer, ForeignKey("cv_users.id")),
     Column("verified_at", DateTime(timezone=True)),
     Column("note", Text),
+    **NO_REUSE,
 )
 
 snapshots = Table(
@@ -102,6 +110,7 @@ snapshots = Table(
     Column("sha256", String(64), nullable=False),
     Column("created_by", Integer, ForeignKey("cv_users.id"), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+    **NO_REUSE,
 )
 
 scenario_runs = Table(
@@ -112,6 +121,7 @@ scenario_runs = Table(
     Column("scenario_json", JSON, nullable=False),
     Column("result_json", JSON, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
+    **NO_REUSE,
 )
 
 audit_log = Table(
@@ -124,6 +134,7 @@ audit_log = Table(
     Column("detail_json", JSON, nullable=False),
     Column("prev_hash", String(64), nullable=False),
     Column("hash", String(64), nullable=False),
+    **NO_REUSE,
 )
 
 
@@ -146,6 +157,33 @@ def local_url():
     return f"sqlite:///{path}"
 
 
+CONNECT_ERRORS = (SQLAlchemyError, ImportError, ValueError, OSError)
+RETRY_AFTER = 60          # seconds between attempts to reach PostgreSQL once it has failed
+_down_until: dict[str, float] = {}
+
+
+class Unavailable(RuntimeError):
+    """The database a session's data lives in cannot be reached right now."""
+
+
+def is_remote(url: str) -> bool:
+    return url.startswith(("postgres:", "postgresql:", "postgresql+"))
+
+
+def protect(conn) -> None:
+    """Row-level security on every ClearView table, every start (idempotent).
+
+    Supabase exposes public-schema tables through its Data API. With RLS on and no policies, only the
+    server-side owner role this app connects with can read them: renamed legacy tables are covered too.
+    """
+    if conn.dialect.name != "postgresql":
+        return
+    existing = set(inspect(conn).get_table_names())
+    for table in metadata.sorted_tables:
+        if table.name in existing:
+            conn.exec_driver_sql(f'ALTER TABLE "{table.name}" ENABLE ROW LEVEL SECURITY')
+
+
 def initialise(conn):
     # Only migrate a complete legacy ClearView schema, never unrelated users tables.
     if conn.dialect.name == "postgresql":
@@ -159,31 +197,36 @@ def initialise(conn):
             for name, table in legacy.items():
                 conn.exec_driver_sql(f'ALTER TABLE "{name}" RENAME TO "{table.name}"')
     metadata.create_all(conn)
+    protect(conn)
 
 
-@lru_cache(maxsize=4)
-def engine(url: str | None = None) -> Engine:
-    url = url or database_url()
-    if url.startswith(("postgres:", "postgresql:", "postgresql+")):
+def create(url: str) -> Engine:
+    """A new, initialised engine for this URL. Raises if it cannot be reached; never falls back on its own."""
+    if is_remote(url):
+        if time.monotonic() < _down_until.get(url, 0):
+            raise Unavailable("PostgreSQL was unreachable moments ago; retrying shortly.")
         remote = None
         try:
             parsed = make_url(url).set(drivername="postgresql+psycopg2")
             host = parsed.query.get("host", parsed.host)
             if host and host not in ("localhost", "127.0.0.1", "::1") and not str(host).startswith("/") and "sslmode" not in parsed.query:
                 parsed = parsed.update_query_dict({"sslmode": "require"})
-            remote = create_engine(parsed, pool_pre_ping=True, hide_parameters=True,
+            remote = create_engine(parsed, pool_pre_ping=True, pool_recycle=1800, hide_parameters=True,
                                    connect_args={} if "connect_timeout" in parsed.query else {"connect_timeout": 6})
             with remote.begin() as conn:
                 initialise(conn)
+            _down_until.pop(url, None)
             return remote
-        except (SQLAlchemyError, ImportError, ValueError) as exc:
+        except CONNECT_ERRORS as exc:
             if remote is not None:
                 remote.dispose()
-            logging.warning("ClearView PostgreSQL unavailable (%s), using SQLite", type(exc).__name__)
-            return engine(local_url())
+            mark_down(url)
+            # Only the error type is logged: the message could contain the host or user name.
+            logging.warning("ClearView PostgreSQL unavailable (%s)", type(exc).__name__)
+            raise Unavailable("PostgreSQL is unreachable.") from None
     kwargs = {"pool_pre_ping": True}
     if url.startswith("sqlite"):
-        kwargs["connect_args"] = {"check_same_thread": False}
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 15}
     eng = create_engine(url, **kwargs)
     if url.startswith("sqlite"):
         @event.listens_for(eng, "connect")
@@ -195,6 +238,27 @@ def engine(url: str | None = None) -> Engine:
     with eng.begin() as conn:
         initialise(conn)
     return eng
+
+
+def mark_down(url: str | None = None) -> None:
+    """Remember that PostgreSQL failed, so the next RETRY_AFTER seconds do not each wait for a timeout."""
+    url = url or database_url()
+    if is_remote(url):
+        _down_until[url] = time.monotonic() + RETRY_AFTER
+
+
+@lru_cache(maxsize=4)
+def engine(url: str | None = None) -> Engine:
+    """Engine for scripts and tests: PostgreSQL when configured and reachable, else the local SQLite file.
+
+    The Streamlit app does not use this cache; it keeps engines in st.cache_resource (ui/state.py) so a
+    PostgreSQL outage at start-up is retried instead of being remembered for the life of the process.
+    """
+    url = url or database_url()
+    try:
+        return create(url)
+    except Unavailable:
+        return engine(local_url())
 
 
 def backend_name(eng: Engine) -> str:

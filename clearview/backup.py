@@ -64,17 +64,29 @@ def daily_backup(conn, wid: int, directory: str | None = None) -> tuple[Path | N
     key = _key()
     if not key:
         return None, "No CLEARVIEW_BACKUP_KEY set: automated encrypted backups are off."
-    folder = Path(directory or os.environ.get("CLEARVIEW_BACKUP_DIR", "backups"))
-    folder.mkdir(parents=True, exist_ok=True)
-    existing = sorted(folder.glob(f"ws{wid}-*.cvbak"))
-    if existing:
-        stamp = datetime.strptime(existing[-1].stem.split("-", 1)[1], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-        if datetime.now(timezone.utc) - stamp < timedelta(hours=24):
-            return existing[-1], f"Last encrypted backup {stamp:%d %b %Y %H:%M} UTC."
-    path = folder / f"ws{wid}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.cvbak"
-    path.write_bytes(encrypt(export_workspace(conn, wid), key))
-    for old in existing[:-29]:  # keep 30 days
-        old.unlink(missing_ok=True)
+    try:
+        from cryptography.fernet import Fernet
+        Fernet(key)
+    except (ValueError, TypeError):
+        return None, "CLEARVIEW_BACKUP_KEY is not a valid key, so no backup was written. Generate one with backup.new_key()."
+    try:
+        folder = Path(directory or os.environ.get("CLEARVIEW_BACKUP_DIR", "backups"))
+        folder.mkdir(parents=True, exist_ok=True)
+        existing = []
+        for item in sorted(folder.glob(f"ws{wid}-*.cvbak")):
+            try:
+                stamp = datetime.strptime(item.stem.split("-", 1)[1], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue  # not one of ours; leave it alone
+            existing.append((stamp, item))
+        if existing and datetime.now(timezone.utc) - existing[-1][0] < timedelta(hours=24):
+            return existing[-1][1], f"Last encrypted backup {existing[-1][0]:%d %b %Y %H:%M} UTC."
+        path = folder / f"ws{wid}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.cvbak"
+        path.write_bytes(encrypt(export_workspace(conn, wid), key))
+        for _, old in existing[:-29]:  # keep 30 days
+            old.unlink(missing_ok=True)
+    except OSError as exc:
+        return None, f"The encrypted backup could not be written ({type(exc).__name__}); the workspace itself is unaffected."
     return path, f"Encrypted backup written {datetime.now(timezone.utc):%d %b %Y %H:%M} UTC."
 
 

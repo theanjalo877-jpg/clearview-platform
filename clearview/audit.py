@@ -9,7 +9,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from .db import audit_log
 
@@ -27,6 +27,10 @@ def _digest(prev: str, workspace_id, at: str, actor: str, action: str, detail: d
 
 def record(conn, workspace_id: int | None, actor: str, action: str, detail: dict | None = None) -> str:
     detail = json.loads(canonical(detail or {}))
+    if conn.dialect.name == "postgresql":
+        # Serialise writers per workspace until commit: two people saving at once must not both
+        # chain onto the same previous hash (that would read as tampering in verify_chain).
+        conn.execute(text("SELECT pg_advisory_xact_lock(71234002, :w)"), {"w": workspace_id or 0})
     last = conn.execute(select(audit_log.c.hash).where(audit_log.c.workspace_id == workspace_id)
                         .order_by(audit_log.c.id.desc()).limit(1)).scalar()
     prev = last or GENESIS

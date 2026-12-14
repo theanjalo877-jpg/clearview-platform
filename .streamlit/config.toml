@@ -42,5 +42,9 @@ maxUploadSize = 15
 enableXsrfProtection = true
 enableStaticServing = true
 
+[client]
+# Tracebacks can contain SQL or host names. app.run() shows a plain message instead.
+showErrorDetails = "none"
+
 [browser]
 gatherUsageStats = false

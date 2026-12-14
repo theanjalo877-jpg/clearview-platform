@@ -189,7 +189,7 @@ def to_pdf(desk: Desk, workspace_name: str, scenarios: list[dict] | None = None,
 
     if desk.forecast:
         f = desk.forecast
-        heading = Paragraph(f"30-day cash forecast ({cur}, estimate)", h2)
+        heading = Paragraph(f"{desk.forecast.horizon}-day cash forecast ({cur}, estimate)", h2)
         d = Drawing(180 * mm, 55 * mm)
         lp = LinePlot()
         lp.x, lp.y, lp.width, lp.height = 14 * mm, 8 * mm, 160 * mm, 42 * mm

@@ -1,7 +1,7 @@
 """Weekly Decision Desk page."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import streamlit as st
@@ -29,10 +29,30 @@ ROW_COLUMNS = {
 }
 
 
+MAX_BALANCE = 999_999_999_999.0
+
+
 def load_desk(conn, ws: dict, preview: bool):
-    data, meta = services.load_data(conn, ws["id"], include_pending=preview)
+    data, meta = state.load_data(conn, ws["id"], include_pending=preview)
     opening = Decimal(ws["opening_balance"]) if ws["opening_balance"] is not None else None
-    return build(data, ws["settings_json"], opening, state.today(), ws["frozen_json"]), data, meta
+    try:
+        opening_on = date.fromisoformat(ws["opening_balance_on"]) if ws.get("opening_balance_on") else None
+    except ValueError:
+        opening_on = None
+    return build(data, ws["settings_json"], opening, state.today(), ws["frozen_json"], opening_on), data, meta
+
+
+def tested(ws: dict, fc):
+    """The decision test for this workspace and exactly these forecast inputs, else None.
+
+    A test run on other data (another workspace, a newer upload, a changed balance or setting) is never shown.
+    """
+    saved = st.session_state.get("scenario_result")
+    if not isinstance(saved, dict) or fc is None:
+        return None
+    if saved.get("wid") != ws["id"] or saved.get("forecast") != fc.fingerprint():
+        return None
+    return saved["result"]
 
 
 def micro(k, desk) -> str:
@@ -77,7 +97,7 @@ def kpi_card(k, desk=None):
 def render(user: dict, ws: dict, role: str):
     cur = ws["base_currency"]
     with state.engine().begin() as conn:
-        pending = services.batches(conn, ws["id"], "pending")
+        pending = services.batches(conn, ws["id"], "pending", limit=50)
         signoff = services.last_signoff(conn, ws["id"])
     preview = False
     st.markdown("### What needs my attention this week?")
@@ -116,12 +136,17 @@ def render(user: dict, ws: dict, role: str):
             st.markdown(f'<div class="cv-gap">• {esc(g)}</div>', unsafe_allow_html=True)
         if services.can(role, "opening"):
             with st.form("opening"):
-                val = st.number_input(f"Today's bank balance ({cur})", value=float(ws["opening_balance"] or 0), step=500.0,
+                start = min(max(float(ws["opening_balance"] or 0), -MAX_BALANCE), MAX_BALANCE)
+                val = st.number_input(f"Today's bank balance ({cur})", value=start, step=500.0,
+                                      min_value=-MAX_BALANCE, max_value=MAX_BALANCE,
                                       help="Required for the forecast. ClearView never assumes one.")
                 if st.form_submit_button("Save balance"):
-                    with state.engine().begin() as conn:
-                        services.set_opening_balance(conn, ws["id"], user, val, state.today())
-                    st.rerun()
+                    def save():
+                        with state.engine().begin() as conn:
+                            services.set_opening_balance(conn, ws["id"], user, val, state.today())
+                        return True
+                    if state.act("opening", save):
+                        st.rerun()
         if ws["opening_balance"] is not None:
             st.caption(f"Opening balance {fmt_money(ws['opening_balance'], cur)} entered for {ws['opening_balance_on']}.")
 
@@ -133,12 +158,12 @@ def render(user: dict, ws: dict, role: str):
                 kpi_card(desk.kpis[key], desk)
 
     fc = desk.forecast
-    st.markdown("### 30-day cash buffer forecast")
+    st.markdown(f"### {desk.settings['horizon_days']}-day cash buffer forecast")
     if fc is None:
         st.info(desk.kpis["cash_low"].headline)
     else:
-        compare = st.session_state.get("scenario_result")
-        compare_fc = compare.test if compare is not None and compare.base.as_of == fc.as_of else None
+        compare = tested(ws, fc)
+        compare_fc = compare.test if compare is not None else None
         tab_3d, tab_chart = st.tabs(["3D cash sculpture", "Chart"])
         with tab_3d:
             cash_sculpture(fc, compare_fc)
@@ -162,7 +187,11 @@ def render(user: dict, ws: dict, role: str):
     note = "Template briefing: every number comes straight from the cards above."
     if briefing.ai_enabled() and st.button("Reword with AI (advisory)"):
         ai_text, note = briefing.ai_briefing(desk, code)
-        text = ai_text or text
+        if ai_text:
+            st.session_state["briefing_ai"] = {"key": [desk.digest(), code], "text": ai_text, "note": note}
+    saved_ai = st.session_state.get("briefing_ai")
+    if isinstance(saved_ai, dict) and saved_ai.get("key") == [desk.digest(), code]:
+        text, note = saved_ai["text"], saved_ai["note"]   # only for exactly these figures and this language
     st.markdown(f'<div dir="{"rtl" if code == "ar" else "ltr"}" style="white-space:pre-line;background:#0c0f12;border:1px solid #1c2228;'
                 f'border-radius:14px;padding:14px 16px;color:#E8EEF0;line-height:1.7">{esc(text)}</div>', unsafe_allow_html=True)
     st.caption(note + " The assistant cannot change formulas or add numbers.")
@@ -176,10 +205,15 @@ def render(user: dict, ws: dict, role: str):
     if services.can(role, "signoff") and not preview:
         ok = st.checkbox("I have reviewed the figures, their source rows, the excluded rows and the assumptions.")
         if st.button("Sign off this week's desk", disabled=not ok, type="primary"):
-            with state.engine().begin() as conn:
-                services.sign_off(conn, ws["id"], user, digest, desk.facts())
-            st.toast("Signed off and recorded in the audit log.")
-            st.rerun()
+            def sign():
+                with state.engine().begin() as conn:
+                    return services.sign_off(conn, ws["id"], user, digest, desk.facts())
+            if signoff and signoff["payload_json"].get("desk_sha256") == digest:
+                st.info("These exact figures are already signed off; nothing was recorded twice.")
+            elif state.act("signoff", sign, fingerprint=[user["id"], digest],
+                           repeat="These figures are already signed off; nothing was recorded twice.") is not None:
+                st.toast("Signed off and recorded in the audit log.")
+                st.rerun()
     elif not services.can(role, "signoff"):
         st.caption("Only the Owner / CFO can sign off. Nothing is acted on automatically.")
 
@@ -225,15 +259,18 @@ def test_decision(user, ws, role, fc):
     b1, b2, _ = st.columns([1, 1, 3])
     if b1.button("Run test"):
         try:
-            st.session_state["scenario_result"] = run_scenario(fc, scenario)
+            st.session_state["scenario_result"] = {"wid": ws["id"], "forecast": fc.fingerprint(),
+                                                   "result": run_scenario(fc, scenario)}
         except ValueError as exc:
             st.error(str(exc))
     if b2.button("Clear test"):
         st.session_state.pop("scenario_result", None)
         st.rerun()
-    result = st.session_state.get("scenario_result")
-    if result is not None and result.base.as_of == fc.as_of:
+    result = tested(ws, fc)
+    if result is not None:
         st.markdown(f"**Scenario (not real):** {result.label}")
+        for w in result.warnings:
+            st.warning(w)
         m1, m2, m3 = st.columns(3)
         m1.metric("Lowest balance", fmt_money(result.test.low.balance, cur), f"{result.low_change:+,.0f} vs baseline")
         m2.metric("Balance on day 30", fmt_money(result.test.end.balance, cur), f"{result.end_change:+,.0f}")
@@ -242,9 +279,12 @@ def test_decision(user, ws, role, fc):
                   ("was " + result.base.first_shortfall.day.strftime("%d %b")) if result.base.first_shortfall else None,
                   delta_color="off")
         if services.can(role, "scenario") and st.button("Save this test to the audit trail"):
-            with state.engine().begin() as conn:
-                services.save_scenario(conn, ws["id"], user, result.scenario.to_json(), {
-                    "label": result.label, "low_change": str(result.low_change),
-                    "test_low": str(result.test.low.balance), "base_low": str(result.base.low.balance),
-                    "as_of": result.base.as_of.isoformat()})
-            st.toast("Scenario saved. The workbook was not changed.")
+            def save():
+                with state.engine().begin() as conn:
+                    return services.save_scenario(conn, ws["id"], user, result.scenario.to_json(), {
+                        "label": result.label, "low_change": str(result.low_change),
+                        "test_low": str(result.test.low.balance), "base_low": str(result.base.low.balance),
+                        "as_of": result.base.as_of.isoformat()})
+            if state.act("scenario", save, fingerprint=[user["id"], result.scenario.to_json(), fc.fingerprint()],
+                         repeat="This test is already saved; nothing was recorded twice.") is not None:
+                st.toast("Scenario saved. The workbook was not changed.")

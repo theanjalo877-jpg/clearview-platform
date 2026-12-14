@@ -78,6 +78,11 @@ def user(conn, user_id: int) -> dict:
     return dict(conn.execute(select(users).where(users.c.id == user_id)).one()._mapping)
 
 
+def find_user(conn, user_id) -> dict | None:
+    row = conn.execute(select(users).where(users.c.id == user_id)).first()
+    return dict(row._mapping) if row is not None else None
+
+
 def create_workspace(conn, name: str, owner_id: int, sandbox: bool = False, settings: dict | None = None) -> int:
     values = dict(name=name.strip()[:160] or "My business", settings_json=settings_with_defaults(settings),
                   active_json={}, is_sandbox=sandbox, created_at=now(), base_currency="AED")
@@ -91,6 +96,11 @@ def create_workspace(conn, name: str, owner_id: int, sandbox: bool = False, sett
 
 def workspace(conn, wid: int) -> dict:
     return dict(conn.execute(select(workspaces).where(workspaces.c.id == wid)).one()._mapping)
+
+
+def find_workspace(conn, wid) -> dict | None:
+    row = conn.execute(select(workspaces).where(workspaces.c.id == wid)).first()
+    return dict(row._mapping) if row is not None else None
 
 
 def role_of(conn, wid: int, uid: int) -> str | None:
@@ -179,6 +189,14 @@ def save_upload(conn, wid: int, actor: dict, dataset: str, data: bytes, filename
     if not (can(role, "upload") or (dataset == "jobs" and can(role, "upload_jobs"))):
         raise Denied(f"{ROLES.get(role, 'This role')} cannot upload {dataset.replace('_', ' ')} data.")
     digest = hashlib.sha256(data).hexdigest()
+    # A double click or a resubmitted form must not create a second identical pending upload.
+    same = conn.execute(select(upload_batches.c.id, upload_batches.c.mapping_json).where(
+        upload_batches.c.workspace_id == wid, upload_batches.c.dataset == dataset, upload_batches.c.sha256 == digest,
+        upload_batches.c.sheet == n.sheet[:120], upload_batches.c.header_row == n.header_row,
+        upload_batches.c.uploaded_by == actor["id"], upload_batches.c.status == "pending")).all()
+    for row in same:
+        if canonical(row.mapping_json) == canonical(n.mapping):
+            return row.id
     bid = conn.execute(upload_batches.insert().values(
         workspace_id=wid, dataset=dataset, filename=filename[:255], sheet=n.sheet[:120], header_row=n.header_row,
         sha256=digest, original=data, mapping_json=n.mapping, normalized_json=n.to_json(),
@@ -190,12 +208,15 @@ def save_upload(conn, wid: int, actor: dict, dataset: str, data: bytes, filename
     return bid
 
 
-def batches(conn, wid: int, status: str | None = None) -> list[dict]:
+def batches(conn, wid: int, status: str | None = None, limit: int | None = 200) -> list[dict]:
     q = select(*[c for c in upload_batches.c if c.name not in ("original", "normalized_json")]).where(
         upload_batches.c.workspace_id == wid)
     if status:
         q = q.where(upload_batches.c.status == status)
-    return [dict(r._mapping) for r in conn.execute(q.order_by(upload_batches.c.id.desc()))]
+    q = q.order_by(upload_batches.c.id.desc())
+    if limit:
+        q = q.limit(limit)
+    return [dict(r._mapping) for r in conn.execute(q)]
 
 
 def batch(conn, wid: int, bid: int) -> dict:
@@ -235,8 +256,17 @@ def reject_batch(conn, wid: int, actor: dict, bid: int, reason: str) -> None:
     audit.record(conn, wid, actor["email"], "upload.rejected", {"batch": bid, "reason": reason[:500]})
 
 
-def load_data(conn, wid: int, include_pending: bool = False) -> tuple[dict[str, Normalized | None], dict[str, dict]]:
-    """Active (verified) data per dataset; optionally the newest pending upload instead, for preview."""
+def stored_normalized(conn, bid: int) -> dict:
+    """The normalised rows saved with an upload. Never changes after the upload is saved."""
+    return conn.execute(select(upload_batches.c.normalized_json).where(upload_batches.c.id == bid)).scalar_one()
+
+
+def load_data(conn, wid: int, include_pending: bool = False, loader=None) -> tuple[dict[str, Normalized | None], dict[str, dict]]:
+    """Active (verified) data per dataset; optionally the newest pending upload instead, for preview.
+
+    `loader(conn, batch_row)` returns the stored normalised JSON; the app passes a cached one.
+    """
+    loader = loader or (lambda c, row: stored_normalized(c, row.id))
     ws = workspace(conn, wid)
     ids = dict(ws["active_json"] or {})
     if include_pending:
@@ -244,10 +274,11 @@ def load_data(conn, wid: int, include_pending: bool = False) -> tuple[dict[str, 
             ids[b["dataset"]] = b["id"]
     out: dict[str, Normalized | None] = {k: None for k in ("receivables", "payables", "cash_plan", "jobs")}
     meta: dict[str, dict] = {}
+    cols = [c for c in upload_batches.c if c.name not in ("original", "normalized_json")]
     for dataset, bid in ids.items():
-        row = conn.execute(select(upload_batches).where(upload_batches.c.id == bid)).first()
+        row = conn.execute(select(*cols).where(upload_batches.c.id == bid, upload_batches.c.workspace_id == wid)).first()
         if row is not None:
-            out[dataset] = Normalized.from_json(row.normalized_json)
+            out[dataset] = Normalized.from_json(loader(conn, row))
             meta[dataset] = {k: getattr(row, k) for k in ("id", "filename", "sheet", "sha256", "status", "uploaded_at",
                                                            "verified_at", "uploaded_by", "verified_by")}
     return out, meta
@@ -355,6 +386,12 @@ def purge_expired_sandboxes(conn) -> int:
     if uids:
         conn.execute(delete(users).where(users.c.id.in_(uids), users.c.is_sandbox.is_(True)))
     return len(expired)
+
+
+def claim_sandbox(conn, wid: int) -> None:
+    """A pre-seeded sandbox's 24 hours start when a visitor takes it, not when the server started."""
+    conn.execute(update(workspaces).where(workspaces.c.id == wid, workspaces.c.is_sandbox.is_(True))
+                 .values(expires_at=now() + timedelta(hours=SANDBOX_HOURS)))
 
 
 def create_sandbox(conn, today: date | None = None) -> tuple[int, dict[str, dict]]:
