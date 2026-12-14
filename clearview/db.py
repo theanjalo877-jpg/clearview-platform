@@ -5,6 +5,7 @@ Uploaded originals are stored as-is (bytes + SHA-256) and never modified.
 """
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -12,9 +13,23 @@ from pathlib import Path
 
 from sqlalchemy import (JSON, Boolean, Column, DateTime, ForeignKey, Integer, LargeBinary, MetaData, String, Table,
                         Text, UniqueConstraint, create_engine, event)
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
+from sqlalchemy import inspect
+from sqlalchemy.exc import SQLAlchemyError
 
 metadata = MetaData()
+
+
+@event.listens_for(metadata, "after_create")
+def protect_new_tables(metadata, connection, tables, **kwargs):
+    # Supabase can expose public-schema tables via its Data API. Only the
+    # server-side table owner should have access by default.
+    if connection.dialect.name == "postgresql":
+        for table in tables:
+            connection.exec_driver_sql(f'ALTER TABLE "{table.name}" ENABLE ROW LEVEL SECURITY')
+
+
+
 
 
 def now() -> datetime:
@@ -22,7 +37,7 @@ def now() -> datetime:
 
 
 users = Table(
-    "users", metadata,
+    "cv_users", metadata,
     Column("id", Integer, primary_key=True),
     Column("email", String(254), nullable=False, unique=True),
     Column("name", String(120), nullable=False),
@@ -32,7 +47,7 @@ users = Table(
 )
 
 workspaces = Table(
-    "workspaces", metadata,
+    "cv_workspaces", metadata,
     Column("id", Integer, primary_key=True),
     Column("name", String(160), nullable=False),
     Column("base_currency", String(3), nullable=False, default="AED"),
@@ -47,18 +62,18 @@ workspaces = Table(
 )
 
 memberships = Table(
-    "memberships", metadata,
+    "cv_memberships", metadata,
     Column("id", Integer, primary_key=True),
-    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
-    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("workspace_id", Integer, ForeignKey("cv_workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("user_id", Integer, ForeignKey("cv_users.id", ondelete="CASCADE"), nullable=False),
     Column("role", String(20), nullable=False),
     UniqueConstraint("workspace_id", "user_id"),
 )
 
 upload_batches = Table(
-    "upload_batches", metadata,
+    "cv_upload_batches", metadata,
     Column("id", Integer, primary_key=True),
-    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("workspace_id", Integer, ForeignKey("cv_workspaces.id", ondelete="CASCADE"), nullable=False),
     Column("dataset", String(20), nullable=False),
     Column("filename", String(255), nullable=False),
     Column("sheet", String(120), nullable=False),
@@ -71,38 +86,38 @@ upload_batches = Table(
     Column("rows_used", Integer, nullable=False),
     Column("rows_excluded", Integer, nullable=False),
     Column("status", String(12), nullable=False, default="pending"),   # pending | verified | rejected | superseded
-    Column("uploaded_by", Integer, ForeignKey("users.id"), nullable=False),
+    Column("uploaded_by", Integer, ForeignKey("cv_users.id"), nullable=False),
     Column("uploaded_at", DateTime(timezone=True), nullable=False, default=now),
-    Column("verified_by", Integer, ForeignKey("users.id")),
+    Column("verified_by", Integer, ForeignKey("cv_users.id")),
     Column("verified_at", DateTime(timezone=True)),
     Column("note", Text),
 )
 
 snapshots = Table(
-    "snapshots", metadata,
+    "cv_snapshots", metadata,
     Column("id", Integer, primary_key=True),
-    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("workspace_id", Integer, ForeignKey("cv_workspaces.id", ondelete="CASCADE"), nullable=False),
     Column("kind", String(12), nullable=False),     # verified | frozen | signoff | revert
     Column("payload_json", JSON, nullable=False),
     Column("sha256", String(64), nullable=False),
-    Column("created_by", Integer, ForeignKey("users.id"), nullable=False),
+    Column("created_by", Integer, ForeignKey("cv_users.id"), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
 )
 
 scenario_runs = Table(
-    "scenario_runs", metadata,
+    "cv_scenario_runs", metadata,
     Column("id", Integer, primary_key=True),
-    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
-    Column("user_id", Integer, ForeignKey("users.id"), nullable=False),
+    Column("workspace_id", Integer, ForeignKey("cv_workspaces.id", ondelete="CASCADE"), nullable=False),
+    Column("user_id", Integer, ForeignKey("cv_users.id"), nullable=False),
     Column("scenario_json", JSON, nullable=False),
     Column("result_json", JSON, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, default=now),
 )
 
 audit_log = Table(
-    "audit_log", metadata,
+    "cv_audit_log", metadata,
     Column("id", Integer, primary_key=True),
-    Column("workspace_id", Integer, ForeignKey("workspaces.id", ondelete="CASCADE")),
+    Column("workspace_id", Integer, ForeignKey("cv_workspaces.id", ondelete="CASCADE")),
     Column("at", String(32), nullable=False),
     Column("actor", String(254), nullable=False),
     Column("action", String(60), nullable=False),
@@ -122,18 +137,50 @@ def database_url() -> str:
             url = ""
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
-    if url.startswith("postgresql://"):
-        url = "postgresql+psycopg://" + url[len("postgresql://"):]  # psycopg 3 driver
-    if not url:
-        path = Path(os.environ.get("CLEARVIEW_DB_PATH", Path(__file__).resolve().parent.parent / "data" / "clearview.db"))
-        path.parent.mkdir(parents=True, exist_ok=True)
-        url = f"sqlite:///{path}"
-    return url
+    return url or local_url()
+
+
+def local_url():
+    path = Path(os.environ.get("CLEARVIEW_DB_PATH", Path(__file__).resolve().parent.parent / "data" / "clearview.db"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return f"sqlite:///{path}"
+
+
+def initialise(conn):
+    # Only migrate a complete legacy ClearView schema, never unrelated users tables.
+    if conn.dialect.name == "postgresql":
+        conn.exec_driver_sql("SELECT pg_advisory_xact_lock(71234001)")
+    inspector = inspect(conn)
+    existing = set(inspector.get_table_names())
+    legacy = {t.name[3:]: t for t in metadata.sorted_tables}
+    if legacy.keys() <= existing and not existing.intersection(metadata.tables):
+        if all(set(table.c.keys()) <= {c["name"] for c in inspector.get_columns(name)}
+               for name, table in legacy.items()):
+            for name, table in legacy.items():
+                conn.exec_driver_sql(f'ALTER TABLE "{name}" RENAME TO "{table.name}"')
+    metadata.create_all(conn)
 
 
 @lru_cache(maxsize=4)
 def engine(url: str | None = None) -> Engine:
     url = url or database_url()
+    if url.startswith(("postgres:", "postgresql:", "postgresql+")):
+        remote = None
+        try:
+            parsed = make_url(url).set(drivername="postgresql+psycopg2")
+            host = parsed.query.get("host", parsed.host)
+            if host and host not in ("localhost", "127.0.0.1", "::1") and not str(host).startswith("/") and "sslmode" not in parsed.query:
+                parsed = parsed.update_query_dict({"sslmode": "require"})
+            remote = create_engine(parsed, pool_pre_ping=True, hide_parameters=True,
+                                   connect_args={} if "connect_timeout" in parsed.query else {"connect_timeout": 6})
+            with remote.begin() as conn:
+                initialise(conn)
+            return remote
+        except (SQLAlchemyError, ImportError, ValueError) as exc:
+            if remote is not None:
+                remote.dispose()
+            logging.warning("ClearView PostgreSQL unavailable (%s), using SQLite", type(exc).__name__)
+            return engine(local_url())
     kwargs = {"pool_pre_ping": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
@@ -145,7 +192,8 @@ def engine(url: str | None = None) -> Engine:
             cur.execute("PRAGMA foreign_keys=ON")
             cur.execute("PRAGMA journal_mode=WAL")
             cur.close()
-    metadata.create_all(eng)
+    with eng.begin() as conn:
+        initialise(conn)
     return eng
 
 

@@ -1,6 +1,9 @@
 """Session state: who is signed in, which workspace, which page. Roles are always re-read from the database."""
 from __future__ import annotations
 
+from queue import Empty, SimpleQueue
+from sqlalchemy.exc import SQLAlchemyError
+import logging
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -12,12 +15,27 @@ PAGES = ["Decision Desk", "Data & Mapping", "Operations", "Reports", "Governance
 
 
 @st.cache_resource(show_spinner=False)
-def _engine():
-    return db.engine()
+def startup():
+    eng = db.engine()
+    ready = SimpleQueue()
+    try:
+        with eng.begin() as conn:
+            if not services.counts(conn)["workspaces"]:
+                ready.put((today(), services.create_sandbox(conn, today())))
+    except SQLAlchemyError:
+        if eng.dialect.name != "postgresql":
+            raise
+        logging.warning("PostgreSQL sandbox seed failed, using SQLite")
+        eng = db.engine(db.local_url())
+        with eng.begin() as conn:
+            ready.put((today(), services.create_sandbox(conn, today())))
+    return eng, ready
 
 
 def engine():
-    return _engine()
+    if st.session_state.get("local_demo"):
+        return db.engine(db.local_url())
+    return startup()[0]
 
 
 def today() -> date:
@@ -49,8 +67,25 @@ def current() -> tuple[dict, dict, str]:
 
 
 def enter_sandbox():
-    with engine().begin() as conn:
-        wid, people = services.create_sandbox(conn, today())
+    eng, ready = startup()
+    # A pre-seeded workspace can be claimed exactly once, never shared.
+    try:
+        day, (wid, people) = ready.get_nowait()
+        if day != today():
+            raise Empty
+        with eng.connect() as conn:
+            services.workspace(conn, wid)
+    except (Empty, SQLAlchemyError, LookupError):
+        try:
+            with eng.begin() as conn:
+                wid, people = services.create_sandbox(conn, today())
+        except SQLAlchemyError:
+            if eng.dialect.name != "postgresql":
+                raise
+            logging.warning("PostgreSQL unavailable at sandbox entry, using local demo")
+            st.session_state["local_demo"] = True
+            with engine().begin() as conn:
+                wid, people = services.create_sandbox(conn, today())
     st.session_state.update(uid=people["owner"]["id"], wid=wid, sandbox=True, page="Decision Desk",
                             people={role: p["id"] for role, p in people.items()}, flash="sandbox")
 
@@ -92,6 +127,6 @@ def register(name: str, email: str, password: str, company: str) -> str | None:
 
 
 def sign_out():
-    for key in ("uid", "wid", "sandbox", "people", "upload", "scenario", "briefing_ai"):
+    for key in ("local_demo", "uid", "wid", "sandbox", "people", "upload", "scenario", "briefing_ai"):
         st.session_state.pop(key, None)
     st.session_state["page"] = "Decision Desk"

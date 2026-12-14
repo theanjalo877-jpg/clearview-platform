@@ -90,9 +90,15 @@ def session_bar(user, ws, role):
 
 
 def main():
+    state.startup()
     if st.query_params.get("sandbox") == "1" and not state.signed_in():
         state.enter_sandbox()
         st.query_params.clear()
+    eng = state.engine()
+    label = "Local Fallback"
+    if eng.dialect.name == "postgresql":
+        label = "Supabase PostgreSQL" if ".supabase." in (eng.url.host or "") else "PostgreSQL"
+    st.badge("DB: " + label, color="gray")
     if not state.signed_in():
         landing()
         return

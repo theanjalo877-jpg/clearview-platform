@@ -94,3 +94,7 @@ tests/                     pytest stress suite
   workspace figures; none invent numbers.
 - **Type**: Inter (text), Sora (headings and figures), JetBrains Mono (hashes), IBM Plex Sans Arabic (Arabic),
   self-hosted from `static/fonts` under the SIL Open Font License (`static/fonts/OFL.txt`).
+
+### Database startup
+
+ClearView creates seven `cv_` tables. An existing complete legacy ClearView schema is renamed in place if its columns match and no prefixed tables exist. Use a backup before deployment. The first ready sandbox is assigned to one visitor only. Further entries create separate private workspaces. The DB badge shows the selected backend. If PostgreSQL is unavailable at startup, local SQLite changes are temporary on Streamlit Cloud and do not synchronise to PostgreSQL. Restart after restoring connectivity.
