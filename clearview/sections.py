@@ -115,6 +115,7 @@ class Section:
     row_numbers: list[int] = field(default_factory=list)
     repeated_headers: list[int] = field(default_factory=list)
     totals: list[int] = field(default_factory=list)   # rows recognised as TOTAL lines
+    side_by_side: list[str] = field(default_factory=list)   # set when two side-by-side halves were unfolded into one list
 
     @property
     def last_row(self) -> int:

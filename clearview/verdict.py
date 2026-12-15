@@ -8,6 +8,8 @@ and an estimate is labelled as one.
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -40,6 +42,10 @@ class Verdict:
     awaiting_note: str = ""
     awaiting_source: str = ""
     insurance_share: Decimal | None = None
+    mix_source: str = ""                    # where the insurance share comes from when the P&L does not say
+    currency: str = "AED"
+    cash_out_month: Decimal | None = None   # costs paid in cash per month (P&L, without depreciation / provisions)
+    cash_gap_month: Decimal | None = None   # of which not covered by money received at the time
     cycle: str | None = None
     cycle_label: str = ""
     cycle_days: int | None = None
@@ -111,6 +117,7 @@ def build(desk, datasets: dict) -> Verdict:
     cycle = s.get("collection_cycle")
     spec = CYCLES.get(cycle) if cycle else None
     v = Verdict("unknown", "")
+    v.currency = cur
     v.cycle, v.cycle_label = cycle, spec["label"] if spec else ""
     v.cycle_days = (spec["days"] if spec and spec["days"] else s["horizon_days"]) if spec else None
 
@@ -127,6 +134,14 @@ def build(desk, datasets: dict) -> Verdict:
     if not (pnl and pnl["income"]) and coll and coll["billed"]:
         v.insurance_share = (coll["by_channel"].get("insurance", {}).get("billed", ZERO) / coll["billed"] * 100
                              ).quantize(Decimal("0.1"))
+    if pnl and pnl["income"] and not (pnl["by_channel"]["insurance"] or pnl["by_channel"]["credit"]):
+        # The P&L lines do not say who pays; a breakdown of the same income with an Insurance column does.
+        from .breakdown import income_mix
+        mix = income_mix(datasets.get("breakdowns"), pnl["income"], cur)
+        if mix:
+            pnl = {**pnl, "by_channel": {**pnl["by_channel"], "insurance": mix["insurance"],
+                                         "other": pnl["income"] - mix["insurance"]}}
+            v.mix_source = f"'{mix['column']}' column of '{mix['table']}' ({mix['source']})"
     if pnl and pnl["income"]:
         v.insurance_share = (pnl["by_channel"]["insurance"] / pnl["income"] * 100).quantize(Decimal("0.1"))
 
@@ -156,9 +171,12 @@ def build(desk, datasets: dict) -> Verdict:
             share = min(Decimal(1), Decimal(v.cycle_days) / Decimal(period))
             v.awaiting = (delayed * share).quantize(Decimal("1"))
             v.awaiting_note = days + ("insurance settlement" if pnl["by_channel"]["insurance"] >= pnl["by_channel"]["credit"]
-                                      else "customer payment") + " (estimated from the P&L)"
-            v.awaiting_source = (f"estimate: insurance and credit income × {v.cycle_days} of {period} days "
-                                 "(no open-claims sheet yet)")
+                                      else "customer payment")
+            v.awaiting_source = (f"estimate from the P&L: its {period} days of insurance and credit income, all still unpaid "
+                                 f"because they pay after about {v.cycle_days} days; add an open-claims sheet for the exact figure"
+                                 if v.cycle_days >= period else
+                                 f"estimate from the P&L: insurance and credit income × {v.cycle_days} of its {period} days; "
+                                 "add an open-claims sheet for the exact figure")
 
     v.buffer = None if s["min_cash_buffer"] is None else Decimal(str(s["min_cash_buffer"]))
     plan = datasets.get("cash_plan")
@@ -172,7 +190,7 @@ def build(desk, datasets: dict) -> Verdict:
     if v.payroll is None and pnl and pnl["payroll"] and (datasets["pnl"].mapping or {}).get("period_days"):
         months = Decimal((datasets["pnl"].mapping or {})["period_days"]) / Decimal("30.4")
         v.payroll = (pnl["payroll"] / max(months, Decimal(1))).quantize(Decimal("1"))
-        v.payroll_source = "average monthly payroll from the P&L"
+        v.payroll_source = "monthly average from the P&L; the file does not give a pay date"
 
     fc = desk.forecast
     if fc is not None:
@@ -207,7 +225,9 @@ def build(desk, datasets: dict) -> Verdict:
                        + (f" on {aed(v.revenue)} income ({v.margin_pct}% margin)" if v.revenue else "")
                        + f" — from the {v.profit_source}.")
     if v.insurance_share is not None and v.insurance_share > 0:
-        v.lines.append(f"{v.insurance_share}% of income is paid by health insurers, who settle claims later than cash patients.")
+        v.lines.append(f"{v.insurance_share}% of income is paid by health insurers, who settle claims later than cash patients"
+                       + (f" (from the {v.mix_source})." if v.mix_source else "."))
+    _monthly_cash(v, datasets, pnl)
     if v.awaiting:
         v.lines.append(f"{aed(v.awaiting)} is earned but still awaiting {v.awaiting_note} ({v.awaiting_source}).")
     if fc is not None and v.low is not None:
@@ -222,12 +242,50 @@ def build(desk, datasets: dict) -> Verdict:
     elif fc is None:
         v.lines.append("Enter today's bank balance to see when cash is tight.")
     if v.payroll:
-        v.lines.append(f"Upcoming payroll ≈ {aed(v.payroll)} ({v.payroll_source}).")
+        v.lines.append(("Monthly payroll" if "P&L" in v.payroll_source else "Upcoming payroll")
+                       + f" ≈ {aed(v.payroll)} ({v.payroll_source}).")
     if v.cycle_days and fc is not None and fc.horizon < v.cycle_days:
         v.lines.append(f"The forecast covers {fc.horizon} days but customers pay in up to {v.cycle_days}: "
                        f"payouts after day {fc.horizon} are not shown.")
     _trust(v, desk, datasets, pnl, coll, spec, cur)
     return v
+
+
+NON_CASH = re.compile(r"\b(depreciat\w*|amorti[sz]\w*|provision\w*|impairment|write[- ]?offs?|bad debts?)\b", re.I)
+
+
+def _monthly_cash(v: Verdict, datasets: dict, pnl: dict | None) -> None:
+    """The month in cash terms, from the P&L alone: what leaves the bank, and how much of it is covered by money
+    received at once rather than by insurers or credit customers paying later."""
+    period = ((datasets.get("pnl").mapping or {}).get("period_days") if datasets.get("pnl") is not None else None)
+    if not pnl or not period or not pnl["income"]:
+        return
+    months = max(Decimal(period) / Decimal("30.4"), Decimal(1)) if period > 31 else Decimal(1)
+    cur = v.currency
+    lines = [r for r in datasets["pnl"].records if r.currency == cur and r.values["section"] != "income"]
+    non_cash = sum((r.values["amount"] for r in lines if NON_CASH.search(r.values["line"])), ZERO)
+    costs = pnl["cost"] + pnl["expense"]
+    cash_out = ((costs - non_cash) / months).quantize(Decimal("1"))
+    v.cash_out_month = cash_out
+    parts = []
+    if pnl["payroll"]:
+        parts.append(f"payroll {aed(pnl['payroll'] / months, cur)}")
+    if pnl["rent"]:
+        parts.append(f"rent {aed(pnl['rent'] / months, cur)}")
+    line = f"Each month about {aed(cash_out, cur)} leaves the bank for costs" + (f" ({', '.join(parts)})" if parts else "")
+    if non_cash:
+        line += (f"; {aed(non_cash / months, cur)} of the P&L costs (depreciation, provisions) is not cash paid out")
+    v.lines.append(line + ".")
+    delayed = pnl["by_channel"]["insurance"] + pnl["by_channel"]["credit"]
+    if delayed > 0 and v.cycle_days:
+        at_once = ((pnl["income"] - delayed) / months).quantize(Decimal("1"))
+        need = cash_out - at_once
+        if need > 0:
+            v.cash_gap_month = need
+            v.lines.append(f"Only {aed(at_once, cur)} of a month's income is received at the time; the rest is paid by "
+                           f"insurers or credit customers about {v.cycle_days} days later. So each month "
+                           f"{aed(need, cur)} of costs depends on earlier claims being paid on time — if they are late or "
+                           "rejected, that is the cash you must cover from the bank.")
 
 
 def _trust(v: Verdict, desk, datasets: dict, pnl: dict | None, coll: dict | None, spec: dict | None, cur: str) -> None:

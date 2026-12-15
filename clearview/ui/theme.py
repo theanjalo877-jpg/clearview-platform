@@ -61,6 +61,30 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover{{box-shadow:0 0 0 1px #1D4
   border:1px solid #FDE7C2;border-left:3px solid var(--am)}}
 .cv-action .n{{color:var(--am);font-weight:800;min-width:1.4em}} .cv-action div{{color:var(--ink);font-size:14.5px;line-height:1.5}}
 .cv-gap{{color:#7C5A1E;font-size:13px;margin:3px 0}}
+.cv-bd{{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:10px 0 6px}}
+.cv-bd .h{{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}} .cv-bd .h b{{font-size:16px;color:var(--ink)}}
+.cv-bd .src{{color:var(--muted);font-size:12px}}
+.cv-bd .chips{{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}}
+.cv-bd .chips span{{font-size:12px;padding:3px 9px;border-radius:99px}}
+.cv-bd .chips .ok{{background:#ECFDF5;color:#065F46}} .cv-bd .chips .bad{{background:#FEF2F2;color:#991B1B}}
+.cv-bd .hl{{margin:8px 0;color:#1E293B;font-size:14.5px;line-height:1.5}}
+.cv-bd .tots{{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 10px}}
+.cv-bd .tots .t{{background:var(--alab);border-radius:12px;padding:8px 12px;min-width:120px}}
+.cv-bd .tots .l{{font-size:11.5px;color:var(--muted);font-weight:600}}
+.cv-bd .tots .n{{font-family:Sora,Inter,sans-serif;font-size:19px;font-weight:700;color:var(--navy)}}
+.cv-bd .by{{font-size:12px;color:var(--muted);font-weight:600;margin:4px 0}}
+.cv-bars .b{{display:grid;grid-template-columns:minmax(90px,1.3fr) 3fr 6.5em 3.2em;gap:10px;align-items:center;font-size:13px;margin:4px 0}}
+.cv-bars .nm{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#334155}}
+.cv-bars .tr{{height:9px;border-radius:9px;background:#EEF2F7;overflow:hidden}}
+.cv-bars .tr i{{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#1D4ED8,#0EA5E9)}}
+.cv-bars .v{{font-variant-numeric:tabular-nums;color:var(--ink);text-align:right}} .cv-bars .p{{color:var(--muted);text-align:right}}
+.cv-month{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0 4px}}
+.cv-month .m{{border-radius:14px;padding:10px 14px;border:1px solid var(--line);background:var(--alab)}}
+.cv-month .m.alert{{background:#FFF7ED;border-color:#FCD9A8}}
+.cv-month .l{{font-size:11.5px;color:var(--muted);font-weight:700;letter-spacing:.06em;text-transform:uppercase}}
+.cv-month .n{{font-family:Sora,Inter,sans-serif;font-size:22px;font-weight:700;letter-spacing:-.02em;color:#0F172A}}
+.cv-month .m.alert .n{{color:#B45309}} .cv-month .d{{font-size:12.5px;color:#475569;line-height:1.45}}
+@media (max-width:640px){{.cv-bars .b{{grid-template-columns:1fr 2fr 6em}} .cv-bars .p{{display:none}}}}
 .cv-note{{color:var(--muted);font-size:12.5px;line-height:1.55}}
 .cv-banner{{padding:10px 14px;border-radius:12px;margin:6px 0;font-size:14px;border:1px solid}}
 .cv-banner.warn{{background:#FFF7ED;border-color:#FCD9A8;color:#92400E}}

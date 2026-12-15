@@ -16,9 +16,10 @@ manual upload, and the "Advanced manual column mapper" stays available for anyth
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from dataclasses import dataclass, field
 
-from . import ingest
+from . import breakdown, ingest, layout
 from .mapping import DATASETS, default_closed, validate
 from .normalize import MappingError, Normalized, normalize
 from .pnl import EXPENSE, INCOME, channel, period_days
@@ -273,15 +274,17 @@ def scan(data: bytes, filename: str) -> list[Found]:
     for name, raw in ingest.read_all(data, filename):
         info = sheets.get(name)
         title_cells = [v for r in raw[:8] for v in r if isinstance(v, str)]
-        parts = split(name, raw)
-        if len(parts) >= 2:
+        split_parts = split(name, raw)
+        parts = [p for s in split_parts for p in layout.unfold(s)]
+        unfolded = len(parts) != len(split_parts) or any(p.side_by_side for p in parts)
+        if len(parts) >= 2 or unfolded:
             for part in parts:
                 table = part.table(filename)
                 found = Found(name, part.header_row, len(table), section=part.label, last_row=part.last_row,
                               plain=preview(part))
                 out.append(found)
                 _classify(found, table, f"{name} {part.title or ''}", title_cells)
-                if found.dataset is None:
+                if found.dataset is None and not _as_breakdown(found, table, part.title):
                     found.reason = "recognised as a table but not used: " + _reference(part, table) + (
                         " Profit and cash figures come from the other tables on this sheet, so nothing is counted twice.")
             continue
@@ -303,22 +306,85 @@ def scan(data: bytes, filename: str) -> list[Found]:
         if parts:
             found.plain = preview(parts[0])
         _classify(found, table, name, title_cells)
+        if found.dataset is None:
+            title = next((clean_title for clean_title in (_title(raw, table.header_row),) if clean_title), None)
+            _as_breakdown(found, table, title)
+    _one_breakdown_each(out)
     # One table per dataset reaches the desk: keep the best, flag the others.
     best: dict[str, Found] = {}
     for f in out:
+        if f.dataset == "breakdowns":
+            continue        # every breakdown is kept (each once); they never compete with each other
         if f.dataset and (f.dataset not in best or f.score > best[f.dataset].score):
             best[f.dataset] = f
     for f in out:
-        if f.dataset and best[f.dataset] is not f:
+        if f.dataset and f.dataset != "breakdowns" and best[f.dataset] is not f:
             f.reason = f"also looks like {DATASETS[f.dataset].label.split(' (')[0].lower()}; '{best[f.dataset].where}' is used"
             f.dataset, f.result = None, None
     return out
+
+
+def _title(raw: list[tuple], header_row: int) -> str | None:
+    """The single text line above a header (a report title such as 'Clinic Income Report NOV 2026')."""
+    for r in reversed(raw[:max(0, header_row - 1)]):
+        cells = [v for v in r if not ingest._blank(v)]
+        if len(cells) == 1 and isinstance(cells[0], str) and re.search(r"[A-Za-z]", cells[0]):
+            return " ".join(cells[0].split())
+    return None
+
+
+def _as_breakdown(found: Found, table: ingest.Table, title: str | None) -> bool:
+    """A names-and-numbers table with no dates: kept as a breakdown, read in the file's own words."""
+    result = breakdown.read(table, title)
+    if result is None:
+        return False
+    found.dataset, found.result, found.mapping = "breakdowns", result, result.mapping
+    found.reason = ""
+    return True
+
+
+def _one_breakdown_each(out: list[Found]) -> None:
+    """The same lines twice (a sheet copied into another, a ranking of the same figures, the P&L's own income
+    lines) are shown once; the fuller table is kept."""
+    pnl = next((f for f in out if f.dataset == "pnl" and f.result), None)
+    kept: list[Found] = []
+    for f in out:
+        if f.dataset != "breakdowns":
+            continue
+        meta, recs = breakdown.tables(f.result)[0]
+        if pnl is not None and breakdown.repeats_pnl(meta, recs, pnl.result.records):
+            f.dataset, f.result = None, None
+            f.reason = f"same lines and amounts as the P&L in '{pnl.where}' — counted there, not shown twice"
+            continue
+        twin = next((k for k in kept if breakdown.repeats(meta, recs, *breakdown.tables(k.result)[0])), None)
+        if twin is not None:
+            f.dataset, f.result = None, None
+            f.reason = f"repeats '{twin.where}' (same names and amounts) — shown once"
+            continue
+        for k in [k for k in kept if breakdown.repeats(*breakdown.tables(k.result)[0], meta, recs)]:
+            kept.remove(k)
+            k.dataset, k.result = None, None
+            k.reason = f"part of '{f.where}' (same names and amounts) — shown once"
+        kept.append(f)
 
 
 def describe(f: Found) -> str:
     """One plain line per mapped sheet, for the confirmation screen."""
     if not f.ok:
         return f.reason
+    if f.dataset == "breakdowns":
+        meta = f.result.mapping["tables"][0]
+        cols = [meta["item"]] + ([meta["group"]] if meta.get("group") else []) + meta.get("attrs", []) + \
+            [m["name"] for m in meta["measures"]]
+        line = "read as written — columns " + ", ".join(f"'{c}'" for c in cols)
+        main = meta.get("main")
+        if main and meta.get("sums", {}).get(main) is not None:
+            check = next((c for c in meta.get("checks", []) if c["measure"] == main), None)
+            line += f"; '{main}' adds up to {Decimal(str(meta['sums'][main])):,.0f}"
+            if check is not None:
+                line += " (matches the file's own total)" if check["ok"] else \
+                    f" (the file's total line says {Decimal(str(check['stated'])):,.0f})"
+        return line + ". Shown for information only — not added to profit or cash, so nothing is counted twice."
     m = f.mapping["fields"]
     cols = ", ".join(f"{DATASETS[f.dataset].field(k).label} ← '{v}'" for k, v in m.items())
     return cols

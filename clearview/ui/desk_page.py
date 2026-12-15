@@ -173,6 +173,9 @@ def render(user: dict, ws: dict, role: str):
             table(fc.left_out, {"source": "Source", "row": "Sheet row", "reason": "Why it is not in the forecast"})
         test_decision(user, ws, role, fc)
 
+    from . import breakdowns
+    breakdowns.render(data)
+
     st.markdown("### Weekly briefing")
     lang = st.segmented_control("Language", ["English", "العربية"], default="English", key="brief_lang")
     code = "ar" if lang == "العربية" else "en"

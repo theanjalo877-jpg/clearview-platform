@@ -37,12 +37,12 @@ def lattice_groups(sets: dict) -> list[dict]:
         rows = []
         for r in n.records:
             v = r.values
-            tag = " · ".join(str(v[k]) for k in ("reference", "counterparty", "category") if v.get(k))[:70]
+            tag = " · ".join(str(v[k]) for k in ("reference", "counterparty", "category", "label", "group") if v.get(k))[:70]
             rows.append({"row": r.row, "ok": True, "kind": "ok", "reason": "", "label": tag})
         for e in n.excluded:
             rows.append({"row": e.row, "ok": False, "kind": e.kind, "reason": "; ".join(e.reasons)[:160], "label": ""})
         rows.sort(key=lambda r: r["row"])
-        groups.append({"name": DATASETS[key].label.split(" (")[0], "source": n.source(), "rows": rows})
+        groups.append({"name": name_of(key).split(" (")[0], "source": n.source(), "rows": rows})
     return groups
 
 
@@ -53,7 +53,13 @@ def _scan(data: bytes, name: str):
 
 LABEL = {"receivables": "Customer invoices / insurance claims", "payables": "Supplier bills",
          "cash_plan": "Planned cash (payroll, rent, deposits)", "jobs": "Job / department margins",
-         "pnl": "Profit & loss summary", "collections": "Cash vs insurance / credit collections"}
+         "pnl": "Profit & loss summary", "collections": "Cash vs insurance / credit collections",
+         "breakdowns": "Your own tables (read as written)"}
+
+
+def name_of(key: str) -> str:
+    """Display name of a dataset; the breakdowns dataset has no field mapping, so it is not in DATASETS."""
+    return DATASETS[key].label if key in DATASETS else LABEL.get(key, key.replace("_", " ").capitalize())
 
 
 def one_drop(user: dict, ws: dict, role: str) -> None:
@@ -118,6 +124,10 @@ def one_drop(user: dict, ws: dict, role: str) -> None:
         if live:
             st.markdown(f'<div class="cv-banner ok">Applied {len(live)} table(s) to the Decision Desk: '
                         + esc(", ".join(LABEL[o["dataset"]] for o in live)) + ".</div>", unsafe_allow_html=True)
+        for o in out:
+            for line in o.get("skipped", []):
+                st.markdown(f'<div class="cv-gap">• Already on the desk, not added twice: {esc(line)}</div>',
+                            unsafe_allow_html=True)
         if waiting:
             st.markdown(f'<div class="cv-banner info">{len(waiting)} table(s) saved and waiting for a second person to verify '
                         "them (Maker-Checker review is on for this team).</div>", unsafe_allow_html=True)
@@ -300,7 +310,7 @@ def pending_section(user, ws, role):
         st.markdown("#### Waiting for verification")
         for b in pending:
             with st.container(border=True):
-                st.markdown(f"**#{b['id']} · {DATASETS[b['dataset']].label}** — {esc(b['filename'])} › {esc(b['sheet'])}  \n"
+                st.markdown(f"**#{b['id']} · {name_of(b['dataset'])}** — {esc(b['filename'])} › {esc(b['sheet'])}  \n"
                             f"{b['rows_used']} usable rows · {b['rows_excluded']} excluded · uploaded by "
                             f"{people.get(b['uploaded_by'], '?')} · SHA-256 `{b['sha256'][:12]}…`"
                             + (f"  \nNote: {esc(b['note'])}" if b["note"] else ""))

@@ -296,6 +296,7 @@ def apply_import(conn, wid: int, actor: dict, data: bytes, filename: str, found:
     All sheets are saved in one transaction: either all of them are stored or none.
     """
     out = []
+    found, skipped = _merge_breakdowns(conn, wid, found)
     for f in found:
         if not getattr(f, "ok", False):
             continue
@@ -309,10 +310,33 @@ def apply_import(conn, wid: int, actor: dict, data: bytes, filename: str, found:
             except Denied:
                 status = "pending"
         out.append({"dataset": f.dataset, "sheet": f.sheet, "batch": bid, "status": status,
-                    "rows": len(f.result.records), "excluded": len(f.result.excluded)})
+                    "rows": len(f.result.records), "excluded": len(f.result.excluded),
+                    **({"skipped": skipped} if f.dataset == "breakdowns" and skipped else {})})
+    if not out and skipped:
+        raise ValueError("Nothing new in this file: every table in it is already on the Decision Desk. " + " ".join(skipped))
     if not out:
         raise ValueError("No sheet in this file was recognised. Open the Advanced manual column mapper.")
     return out
+
+
+def _merge_breakdowns(conn, wid: int, found: list) -> list:
+    """All breakdown tables live in one dataset: this file's tables join the ones already stored (from other
+    files), each table once. A table repeating one already stored is not stored again.
+
+    Returns the sheets to store and a plain note per table left out as a repeat."""
+    from types import SimpleNamespace
+
+    from . import breakdown
+    parts = [f for f in found if getattr(f, "ok", False) and f.dataset == "breakdowns"]
+    if not parts:
+        return found, []
+    current, _ = load_data(conn, wid)
+    merged, skipped = breakdown.combine([f.result for f in parts], current.get("breakdowns"))
+    rest = [f for f in found if f not in parts]
+    if merged is None:
+        return rest, skipped
+    one = SimpleNamespace(ok=True, dataset="breakdowns", sheet=merged.sheet, result=merged)
+    return rest + [one], skipped
 
 
 def reject_batch(conn, wid: int, actor: dict, bid: int, reason: str) -> None:

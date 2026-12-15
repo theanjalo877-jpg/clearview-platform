@@ -75,4 +75,20 @@ def verdict_card(v) -> None:
         f'<div class="cell"><div class="l">{esc(v.profit_label)}</div><div class="n {profit_cls}">{profit}</div>'
         f'<div class="d">{profit_d}</div></div>'
         f'<div class="cell"><div class="l">Cash timing</div><div class="n vi">{awaiting}</div><div class="d">{timing_d}</div></div>'
-        f'</div><div class="line">{esc(v.summary)}</div>{trust_panel(v)}</div>', unsafe_allow_html=True)
+        f'</div>{month_strip(v)}<div class="line">{esc(v.summary)}</div>{trust_panel(v)}</div>', unsafe_allow_html=True)
+
+
+def month_strip(v) -> str:
+    """A month in cash terms (from the P&L): what leaves the bank, and how much waits on insurers or credit
+    customers. Empty when the file does not give a P&L period."""
+    if v is None or v.cash_out_month is None:
+        return ""
+    cells = [("Cash out each month", count(v.cash_out_month), "", "Costs paid in cash, from the P&L (depreciation and "
+              "provisions left out)" + (f" · payroll {aed(v.payroll)}" if v.payroll else ""))]
+    if v.cash_gap_month:
+        cells.append(("Covered by later payments", count(v.cash_gap_month), "alert",
+                      f"Each month this much of the costs is paid before insurers or credit customers settle "
+                      f"(about {v.cycle_days} days). Keep at least this in the bank, or a facility ready."))
+    return '<div class="cv-month">' + "".join(
+        f'<div class="m {c}"><div class="l">{esc(t)}</div><div class="n">{n}</div><div class="d">{esc(d)}</div></div>'
+        for t, n, c, d in cells) + "</div>"

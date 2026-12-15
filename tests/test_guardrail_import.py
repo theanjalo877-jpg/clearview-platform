@@ -86,8 +86,12 @@ def test_total_rows_are_never_double_counted(stacked):
     assert pnl["cost"] + pnl["expense"] == Decimal(738_848)
     assert not by["pnl"].result.warnings and not by["collections"].result.warnings   # stated totals agree with the lines
     specialty = next(f for f in stacked if f.section.startswith("1."))
-    assert not specialty.ok and "930,738" in specialty.reason and "1,861,476" not in specialty.reason
-    assert "nothing is counted twice" in specialty.reason
+    # A names-and-numbers table is now shown in its own words, but never added to profit or cash.
+    assert specialty.dataset == "breakdowns"
+    line = autoimport.describe(specialty)
+    assert "930,738" in line and "1,861,476" not in line and "matches the file's own total" in line
+    assert "nothing is counted twice" in line
+    assert pnl["income"] == Decimal(930_738)     # the P&L income is unchanged by the breakdown
 
 
 def test_total_rows_are_skipped_in_every_dataset_but_real_names_are_kept():

@@ -21,7 +21,7 @@ from .values import parse_amount, parse_currency, text
 
 INCOME = re.compile(r"\b(income|revenue|revenues|sales|turnover|fees? earned|other income)\b", re.I)
 COST = re.compile(r"\b(cost of sales|cost of goods|cogs|direct costs?|cost of revenue|purchases)\b", re.I)
-EXPENSE = re.compile(r"\b(expenses?|overheads?|operating costs?|administrative|admin|indirect|general)\b", re.I)
+EXPENSE = re.compile(r"\b(expenses?|expenditures?|overheads?|operating costs?|administrative|admin|indirect|general)\b", re.I)
 TOTAL = re.compile(r"\b(total|sub ?total|gross profit|gross loss|net profit|net loss|net income|operating profit|"
                    r"operating loss|profit before|profit after|ebitda|ebit|surplus|deficit)\b", re.I)
 NET = re.compile(r"\b(net profit|net loss|net income|operating profit|operating loss|profit before tax|surplus|deficit)\b", re.I)
@@ -55,11 +55,13 @@ def cost_kind(line: str) -> str:
 
 
 def _heading(label: str) -> str | None:
-    """income / cost / expense for a heading row, else None."""
+    """income / cost / expense for a heading row, else None. Typos are tidied first ("GENERAL EXPENCES")."""
+    from .sections import clean_header
+    label = clean_header(label)
     if COST.search(label):
         return "cost"
-    if INCOME.search(label) and not EXPENSE.search(label):
-        return "income"
+    if INCOME.search(label) and not re.search(r"expens|expenditure|overhead|\bcosts?\b", label, re.I):
+        return "income"     # "General income": "general" alone does not make it an expense heading
     if EXPENSE.search(label):
         return "expense"
     return None
@@ -96,7 +98,9 @@ def period_days(cells: list) -> int | None:
             continue
         if 1 <= days <= 400:
             return days
-    return None
+    from .layout import month_period
+    found = month_period(cells)   # "P&L NOV 2026" → the whole month
+    return found[1] if found else None
 
 
 def normalize_pnl(table: Table, mapping: dict):
@@ -105,6 +109,8 @@ def normalize_pnl(table: Table, mapping: dict):
     cur = mapping["currency"]
     records, excluded, stated = [], [], {}
     section = None
+    run: list[Decimal] = []     # amounts of the lines since the last heading or total, to recognise unlabelled totals
+    tol = Decimal("1")
     for row_no, row in zip(table.row_numbers, table.rows):
         label = text(row.get(fields["line"])).strip()
         if not label:
@@ -119,16 +125,31 @@ def normalize_pnl(table: Table, mapping: dict):
             currency, cproblem = cur["value"], None
         explicit = section_value(row.get(fields["section"])) if fields.get("section") else None
         head = _heading(label) if label else None
+        if not label and amount is not None and (run or stated):
+            # A total line with no label (common in hand-made reports): it repeats the sum of the lines above
+            # it, or a total already given. Used only to cross-check, never added again.
+            if run and abs(sum(run) - amount) <= tol:
+                key = {"income": "income", "cost": "cost_total", "expense": "expense_total"}.get(section, "total")
+                stated.setdefault(key, (amount, row_no, f"unlabelled total under {section or 'the lines above'}"))
+                excluded.append(Excluded(row_no, "rule", ["total line without a label — it equals the sum of the lines "
+                                                          "above, so it is used only to cross-check"], _raw(row)))
+                run = []
+                continue
+            if any(abs(v[0] - amount) <= tol for v in stated.values()):
+                excluded.append(Excluded(row_no, "rule", ["repeats a total given above — not counted again"], _raw(row)))
+                continue
         if TOTAL.search(label):
             if amount is not None:
                 key = ("net" if NET.search(label) else "income" if TOTAL_INCOME.search(label)
                        else "gross" if re.search(r"gross (profit|loss)", label, re.I) else label.lower())
                 stated.setdefault(key, (amount, row_no, label))
             excluded.append(Excluded(row_no, "rule", ["total / profit line — used only to cross-check ClearView's sum"], _raw(row)))
+            run = []
             continue
         if amount is None and problem == "blank":
             if head:
                 section = head
+                run = []
                 excluded.append(Excluded(row_no, "rule", [f"heading: lines below count as {head}"], _raw(row)))
             elif label:
                 excluded.append(Excluded(row_no, "rule", ["no amount on this line"], _raw(row)))
@@ -151,6 +172,7 @@ def normalize_pnl(table: Table, mapping: dict):
         values = {"line": label, "section": where, "amount": amount}
         values["kind"] = channel(label) if where == "income" else cost_kind(label)
         records.append(Record(row_no, currency, values, []))
+        run.append(amount)
 
     warnings = []
     # Some exports show costs as negative numbers. If (nearly) all cost lines are negative, that is the
