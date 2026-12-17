@@ -15,6 +15,30 @@ theme.inject()
 from clearview.ui import motion  # noqa: E402
 
 motion.install(f"{st.session_state.get('wid', '')}:{st.session_state.get('cv_data_rev', 0)}" if st.session_state.get("wid") else "")
+
+# Preserve bookmarked workspaces and deep links. The branded page launches this app.
+st.html("""
+<style>
+a.aw-product, a.aw-product:visited {
+  display:flex; justify-content:center; align-items:center; gap:8px;
+  min-height:40px; padding:0 4px; background:#110e0c; color:#ffda97;
+  text-decoration:none; font:500 clamp(12px,3.6vw,15px)/1.3 system-ui,sans-serif;
+  border-bottom:1px solid #805f39;
+}
+a.aw-product:is(:hover,:focus-visible) {color:#fff3d9; background:#30231b}
+a.aw-product:focus-visible {outline:2px solid #ffda97; outline-offset:-3px}
+@media (prefers-reduced-motion:no-preference) {
+  .aw-product span {animation:aw-unfold .65s ease-out}
+  .aw-product b {transition:transform .25s ease}
+  .aw-product:is(:hover,:focus-visible) b {transform:translate(2px,-2px)}
+}
+@keyframes aw-unfold {from{opacity:0; transform:translateY(5px)}}
+</style>
+<a class="aw-product" href="https://clearview.anjalowilson.com/" target="_blank" rel="noopener noreferrer">
+  <span>clearview.anjalowilson.com</span><b aria-hidden="true">↗</b>
+</a>
+""")
+
 MASTHEAD = Path(__file__).with_name("masthead.html").read_text(encoding="utf-8")
 PERSONAS = {"owner": "Mariam · Owner / CFO", "accountant": "Rahul · Accountant / Maker", "operations": "Yousef · Operations Lead"}
 
